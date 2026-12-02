@@ -14,8 +14,8 @@ are managed as a fleet: all power limits are tracked in **total watts** and spli
 |------|--------|-------------|
 | `00_garage_trigger.yaml` | Active | Notifies if the garage gate is open with no garage motion for 30 min. |
 | `01_garage_water.yaml` | Active | Notifies immediately on a garage water-leak detection. |
-| `11_solarflow_day-grid-zero.yaml` | **Active** | Core grid-zero controller. Runs 07:00–00:00; follows the 22:00 plan to either idle after midnight or continue discharging through 07:00. A night-charge plan takes priority. |
-| `12_solarflow_night-charge-weather.yaml` | **Active** | At 22:00, decides from the next-day forecast whether low-tariff grid charging is needed. If so, starts immediately and charges each battery below its forecast-based target until 08:00. Auto 11 stands down for that night. |
+| `11_solarflow_day-grid-zero.yaml` | **Active** | Core grid-zero controller. Runs 07:00–00:00; follows the 22:00 plan to idle after midnight or continue discharging through 07:00. The grid-zero bypass toggle extends control overnight and keeps charging solar-only. |
+| `12_solarflow_night-charge-weather.yaml` | **Active** | At 22:00, decides from the next-day forecast whether low-tariff grid charging is needed. If so, charges each battery below its forecast-based target until 08:00 unless the grid-zero bypass is on. |
 | `18_solarflow_overnight-discharge-plan.yaml` | **Active** | At 22:00, after auto 12 has had time to save a charge plan, saves whether high-PV forecast and SoC allow overnight discharge through 07:00. The decision remains fixed until 08:00. |
 | `13_solarflow_emergency-charge.yaml` | **Active** | Manual override: while `input_boolean.solarflow_emergency_charge` is on, charges both batteries to 100 % with the same headroom/ramp logic as 12 (4100 W grid ceiling). Automations 11 and 12 are blocked while it is on. Toggle auto-switches off once all batteries are full, or after a 6 h timeout (with a notification). |
 | `14_solarflow_health.yaml` | **Active** | Battery health management: sets `soc_charge_max` (90 % normally, 100 % once every 15 days). |
@@ -257,6 +257,7 @@ This file has **two** automations:
 | `input_boolean.solarflow_night_charge_planned` | off | Saved 22:00 night-charge decision; keeps auto 12 charging and auto 11 from discharging through the night |
 | `input_boolean.solarflow_overnight_discharge_planned` | off | Saved 22:00 decision that grants auto 11 overnight discharge until 07:00 |
 | `input_boolean.solarflow_overnight_plan_ready` | off | Marks the 22:00 charge/discharge decision complete until 08:00 |
+| `input_boolean.solarflow_grid_zero_bypass` | off | Lets automation 11 keep grid-zero control overnight; suppresses automation 12 night charging while on. Charging in automation 11 remains solar-only. |
 | `input_boolean.ev_charge_enable` | — | Master EV charging kill switch, read by autos 20 and 21 |
 | `input_boolean.ev_session_solar` | off | Set by auto 21 when it starts a solar session; makes auto 20's 08:00 stop skip it |
 

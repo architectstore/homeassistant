@@ -10,6 +10,8 @@
 #   - Automation 12 owns the night when it saved a charge plan at 22:00.
 #   - Otherwise, a saved 22:00 overnight-discharge plan lets this automation
 #     continue through 07:00; without either plan, it idles after midnight.
+#   - The grid-zero bypass toggle lets this controller own 00:00-07:00 too,
+#     while keeping the normal SoC floors and solar-only charging rules.
 #
 # Discharge floor: solarflow_soc_discharge_min, independently per battery.
 #
@@ -75,6 +77,7 @@
         - input_boolean.solarflow_overnight_discharge_planned
         - input_boolean.solarflow_overnight_plan_ready
         - input_boolean.solarflow_night_charge_planned
+        - input_boolean.solarflow_grid_zero_bypass
       id: overnight_plan_update
     - platform: homeassistant
       event: start
@@ -92,7 +95,8 @@
         {% set t = now().strftime('%H:%M') %}
         {{ t >= '07:00'
            or (t < '07:00'
-               and (is_state('input_boolean.solarflow_overnight_discharge_planned', 'on')
+               and (is_state('input_boolean.solarflow_grid_zero_bypass', 'on')
+                    or is_state('input_boolean.solarflow_overnight_discharge_planned', 'on')
                     or trigger.id == 'midnight_idle')) }}
     # At 08:00, wait for auto 12 to clear its charge limits before resuming.
     - condition: template
@@ -105,7 +109,9 @@
       value_template: >
         {% set t = now().strftime('%H:%M') %}
         {% set night_charge_planned = is_state('input_boolean.solarflow_night_charge_planned', 'on') %}
-        {{ not (night_charge_planned and (t >= '22:00' or t < '08:00')) }}
+        {{ not (night_charge_planned
+                and (t >= '22:00' or t < '08:00')
+                and not is_state('input_boolean.solarflow_grid_zero_bypass', 'on')) }}
     - condition: template
       value_template: >
         {{ has_value('sensor.shelly_phase_a_power')
@@ -244,13 +250,14 @@
              or (has_value('number.solarflow_800_pro_2_input_limit') and (in2_now - c2) | abs > 30) }}
         act: "{{ (settled or floor_cutoff_pending) and (changed or mismatch) }}"
 
-    # With neither night plan selected, stop any discharge at midnight and
+    # With neither night plan nor bypass selected, stop any discharge at midnight and
     # leave the batteries idle until the 07:00 day-control start.
     - choose:
         - conditions:
             - condition: template
               value_template: >-
                 {{ trigger.id == 'midnight_idle'
+                   and is_state('input_boolean.solarflow_grid_zero_bypass', 'off')
                    and is_state('input_boolean.solarflow_overnight_discharge_planned', 'off')
                    and is_state('input_boolean.solarflow_night_charge_planned', 'off') }}
           sequence:

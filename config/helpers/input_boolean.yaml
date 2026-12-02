@@ -10,6 +10,10 @@ solarflow_overnight_plan_ready:
   name: "SolarFlow overnight plan ready"
   icon: mdi:calendar-check
 
+solarflow_grid_zero_bypass:
+  name: "SolarFlow grid-zero overnight bypass"
+  icon: mdi:transmission-tower
+
 gate_sentinel:
   name: "Gate Sentinel"
   icon: mdi:shield-home

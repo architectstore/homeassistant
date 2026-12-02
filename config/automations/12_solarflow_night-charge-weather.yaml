@@ -54,6 +54,7 @@
         - sensor.solarflow_night_target_soc
         - binary_sensor.solarflow_low_pv_day
         - input_boolean.solarflow_overnight_plan_ready
+        - input_boolean.solarflow_grid_zero_bypass
       id: plan_update
 
     - platform: time
@@ -107,10 +108,11 @@
         planned: "{{ is_state('input_boolean.solarflow_night_charge_planned', 'on') }}"
         decision_pending: "{{ not overnight_plan_ready and (t >= '22:00' or t < '08:00') }}"
         owner: >-
-          {{ (planned and ((t >= '22:00' or t < '08:00')
+          {{ is_state('input_boolean.solarflow_grid_zero_bypass', 'off')
+             and ((planned and ((t >= '22:00' or t < '08:00')
                            or trigger.id == 't_0800'
                            or (trigger.id == 'ha_startup' and t >= '08:00')))
-             or ((t >= '22:00' or t < '08:00') and low_pv_day and decision_pending) }}
+                  or ((t >= '22:00' or t < '08:00') and low_pv_day and decision_pending)) }}
         target_ok: "{{ has_value('sensor.solarflow_night_target_soc') }}"
         target_soc: "{{ states('sensor.solarflow_night_target_soc') | float(0) }}"
 
