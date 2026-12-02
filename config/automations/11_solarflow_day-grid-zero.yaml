@@ -57,7 +57,7 @@
 
     # Heartbeat: retries a pending correction when the grid value is stationary
     - platform: time_pattern
-      seconds: "/10"
+      seconds: "/2"
       id: heartbeat
 
     - platform: time
@@ -130,7 +130,7 @@
         deadband: 40          # W of |error| ignored (grid in -20..+60 W = no action)
         gain: 0.8             # <1 keeps the loop stable despite sensor+inverter lag
         max_step: 800         # W max command change per cycle
-        settle_s: 6           # s the last command gets to take effect before re-acting
+        settle_s: 4           # s the last command gets to take effect before re-acting
         min_power: 50         # W below this a command is pointless -> 0
         min_delta: 30         # W minimum change worth writing
         max_discharge: 1600

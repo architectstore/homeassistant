@@ -85,9 +85,9 @@ previous command (damped integrator), using the **raw** `sensor.shelly_phase_a_p
 (not the smoothed one — the filter's 10 s lag was feeding stale error back
 into the loop and causing the oscillation).
 
-- **Triggers**: every raw Shelly update, a 10 s heartbeat, time edges, HA start.
+- **Triggers**: every raw Shelly update, a 2 s heartbeat, time edges, HA start.
   No `for:` delays.
-- **Settle gate**: acts only ≥ `settle_s` (6 s) after the previous command, so
+- **Settle gate**: acts only ≥ `settle_s` (4 s) after the previous command, so
   the inverter's response is visible before correcting again.
 - **Deadband**: |grid − 20 W| < 40 W → hold. `gain` 0.8, `max_step` 800 W.
 - **Direction changes pass through 0** for one cycle; export while discharging
