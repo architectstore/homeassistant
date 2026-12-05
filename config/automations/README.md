@@ -75,7 +75,8 @@ reading; negative = export, positive = import):
 
 **Window**: 07:00 → 00:00. At 22:00, automation 18 can save a plan that
 extends discharge through 07:00. It requires a fresh next-day PV forecast of
-at least 17 kWh and at least one battery above 40% SoC. During the overnight
+at least 17 kWh, a forecast maximum temperature of at least 18 °C, and at
+least one battery above 40% SoC. During the overnight
 extension, each battery stops discharging at 40% SoC. A charge plan from auto
 12 takes priority and keeps auto 11 out through 08:00.
 
@@ -97,7 +98,8 @@ into the loop and causing the oscillation).
 - **Evening hold (from 22:00)**: a battery under 40 % SoC is not discharged
   when tomorrow's PV forecast is under 10 kWh (treated like the floor).
 - **High-PV overnight discharge**: at 22:00, a fresh next-day PV forecast of
-  at least 17 kWh and an available battery above 40 % SoC save a decision for
+  at least 17 kWh, a forecast maximum temperature of at least 18 °C, and an
+  available battery above 40 % SoC save a decision for
   auto 11 to supply load until 07:00. Each battery stops at 40 % SoC.
 - **Offline / full batteries**: a device without a readable SoC or limits is
   skipped (never assumed to be at 50 %); a battery at `soc_charge_max` stops
@@ -141,8 +143,8 @@ forecast-based target so the high-tariff day is served by the batteries.
   today's total from 12:00–21:59, tomorrow's total from 22:00–11:59.
 - `binary_sensor.solarflow_low_pv_day` = target > floor + 10 %.
 - `sensor.solarflow_planned_high_tariff_consumption_kwh` selects the maximum
-  forecast temperature for the same planning day: ≥18 °C = 4 kWh, ≥16 °C =
-  6 kWh, ≥14 °C = 7 kWh, and <14 °C = 10 kWh. It uses tomorrow's forecast
+  forecast temperature for the same planning day: ≥18 °C = 5 kWh, ≥16 °C =
+  10 kWh, ≥14 °C = 12 kWh, and <14 °C = 18 kWh. It uses tomorrow's forecast
   from 22:00–11:59 and today's from 12:00–21:59.
 - `input_number.solarflow_daily_consumption_kwh` remains the manual fallback
   when the selected weather forecast has no numeric maximum temperature.
@@ -270,7 +272,8 @@ This file has **two** automations:
 - **Night plan handoff**: the night policy is decided at 22:00 from tomorrow's
   forecast. A night-charge plan starts charging then and keeps auto 11 from
   discharging through 08:00. If no charge is needed, a fresh ≥17 kWh forecast
-  can let auto 11 discharge through 07:00; otherwise it discharges only until
+  plus a maximum temperature forecast of ≥18 °C can let auto 11 discharge
+  through 07:00; otherwise it discharges only until
   midnight, then idles.
 - **EV + SolarFlow overlap (daytime, export)**: automation 11 reserves 2300 W
   of export for the EV before charging the battery (see "EV export priority"

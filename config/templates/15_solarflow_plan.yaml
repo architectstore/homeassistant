@@ -31,7 +31,7 @@
         {% set temperature = state_attr(weather_entity, 'temperature') %}
         {% if is_number(temperature) %}
           {% set maximum = temperature | float %}
-          {{ 4 if maximum >= 18 else 6 if maximum >= 16 else 7 if maximum >= 14 else 10 }}
+          {{ 5 if maximum >= 18 else 10 if maximum >= 16 else 12 if maximum >= 14 else 18 }}
         {% else %}
           {{ states('input_number.solarflow_daily_consumption_kwh') | float(5) }}
         {% endif %}

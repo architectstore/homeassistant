@@ -1,11 +1,13 @@
 # Make the overnight operating decision at 22:00 using the next day's forecast.
 # A night-charge plan from automation 12 takes priority; otherwise a fresh
-# forecast of at least 17 kWh can extend automation 11's discharge through 07:00.
+# forecast of at least 17 kWh and a maximum temperature of at least 18 °C can
+# extend automation 11's discharge through 07:00.
 - id: solarflow_overnight_discharge_plan
   alias: "SolarFlow – 22:00 overnight operating plan"
   description: >
     At 22:00, after automation 12 has had time to save any night-charge plan,
-    uses tomorrow's fresh PV forecast and battery SoC to decide whether
+    uses tomorrow's fresh PV and maximum-temperature forecasts and battery SoC
+    to decide whether
     automation 11 should discharge overnight until 07:00. The saved decision
     remains in effect until the 08:00 handoff.
   mode: restart
@@ -57,6 +59,7 @@
             - variables:
                 pv_entity: sensor.solar_production_estimate_tomorrow_total
                 pv_base: sensor.energy_production_tomorrow
+                tomorrow_max_temp: "{{ state_attr('sensor.tomorrow_weather_forecast', 'temperature') }}"
                 pv_fresh: >-
                   {% set ns = namespace(oldest=0, ok=true) %}
                   {% for entity in [pv_base, pv_base ~ '_2', pv_base ~ '_3', pv_base ~ '_4'] %}
@@ -73,6 +76,8 @@
                   {{ has_value(pv_entity)
                      and pv_fresh
                      and states(pv_entity) | float(0) >= 17
+                     and is_number(tomorrow_max_temp)
+                     and tomorrow_max_temp | float(0) >= 18
                      and (states('sensor.solarflow_800_pro_electric_level') | float(0) > 40
                           or states('sensor.solarflow_800_pro_2_electric_level') | float(0) > 40)
                      and is_state('input_boolean.solarflow_night_charge_planned', 'off')
