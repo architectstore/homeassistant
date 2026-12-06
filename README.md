@@ -50,7 +50,9 @@ Summary of the active pieces:
 Both EV automations respect a master `input_boolean.ev_charge_enable` toggle;
 turning it off immediately stops an in-progress charge
 (`20_ev-charge.yaml`, first automation in the file). The overload
-emergency stop applies regardless of the toggle.
+emergency stop applies regardless of the toggle. Enabling charging while
+`binary_sensor.ev_charger_connectivity_2` is `unknown` or `unavailable`, or
+`sensor.ev_charger_status` is not `charged`, sends an alert to your phone.
 
 - **`20_ev-charge.yaml` — night schedule**: between 22:00 and 08:00, starts
   charging (13 A) only while `binary_sensor.grid_low_safe_for_ev` (grid draw
@@ -86,6 +88,9 @@ connectivity and problem binary sensors are derived from the status sensor in
   Zigbee sensors goes unavailable/comes back, sends a daily 09:00 reminder for
   sensors still offline, and alerts when tracked device batteries drop below
   20%.
+- **`60_entity-dependency-watch.yaml`** — watches entity IDs referenced by
+  repo automations/templates for registry removals or renames, and alerts when
+  a dependency remains missing or unavailable.
 
 ## Climate & Lighting
 

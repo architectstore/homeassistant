@@ -1,3 +1,34 @@
+- id: notify_ev_charge_enable_connectivity_unavailable
+  alias: "EV charge enabled while charger not ready"
+  description: Notify when EV charging is enabled while connectivity is unavailable or charger status is not charged
+  mode: single
+
+  trigger:
+    - platform: state
+      entity_id: input_boolean.ev_charge_enable
+      to: "on"
+
+  condition:
+    - condition: template
+      value_template: >-
+        {{ states('binary_sensor.ev_charger_connectivity_2') in
+             ['unknown', 'unavailable']
+           or states('sensor.ev_charger_status') != 'charged' }}
+
+  action:
+    - service: notify.mobile_app_v5
+      data:
+        title: "EV: Charger not ready"
+        message: >-
+          EV charging was enabled, but the charger may not be ready.
+          Connectivity is {{ states('binary_sensor.ev_charger_connectivity_2') }};
+          status is {{ states('sensor.ev_charger_status') }} (expected: charged).
+          Check the charger power and integration.
+        data:
+          tag: ev_charger_connectivity_unavailable
+          ttl: 0
+          priority: high
+
 - id: ev_charge_stop_on_enable_off
   alias: "EV charge stop when enable off"
   description: "Stops EV charging immediately when master EV charge enable is turned off"

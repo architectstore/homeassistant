@@ -1,0 +1,343 @@
+# Entity dependency monitoring for automations and their referenced templates.
+# Keep this inventory in sync when adding or changing entity references in
+# config/automations/ or config/templates/. The state checks omit entities that
+# already have dedicated offline alerts or are routinely unplugged; registry
+# changes are watched for all.
+- id: notify_automation_entity_dependency_changes
+  alias: "Notify - Automation entity dependency changes"
+  description: Alert on registry changes and on missing or long-unavailable dependencies
+  mode: parallel
+
+  variables:
+    watched_entity_ids:
+      - alarm_control_panel.blink_queijas_home
+      - binary_sensor.ev_charger_connectivity_2
+      - binary_sensor.ev_charger_problem
+      - binary_sensor.gate_sensor_garage
+      - binary_sensor.gate_sensor_garage_tamper
+      - binary_sensor.grid_high_alert_ev
+      - binary_sensor.grid_low_safe_for_ev
+      - binary_sensor.motion_entrance
+      - binary_sensor.motion_entrance_occupancy
+      - binary_sensor.motion_garage
+      - binary_sensor.motion_garage_occupancy
+      - binary_sensor.solarflow_low_pv_day
+      - binary_sensor.sonoff_zbminir2_opening
+      - binary_sensor.zbeacon_ts0207
+      - climate.attic_room_temperature
+      - device_tracker.honor_2
+      - device_tracker.sonia_s_a56_4
+      - event.home_queijas_buttons_sonoff_snzb_01m_button_1
+      - input_boolean.ev_charge_enable
+      - input_boolean.ev_session_solar
+      - input_boolean.gate_sentinel
+      - input_boolean.solarflow_emergency_charge
+      - input_boolean.solarflow_grid_zero_bypass
+      - input_boolean.solarflow_night_charge_planned
+      - input_boolean.solarflow_overnight_discharge_planned
+      - input_boolean.solarflow_overnight_plan_ready
+      - input_number.solarflow_charge_last
+      - input_number.solarflow_daily_consumption_kwh
+      - input_number.solarflow_discharge_last
+      - input_number.solarflow_soc_charge_max
+      - input_number.solarflow_soc_discharge_min
+      - input_text.zendure_last_full_date
+      - light.hue_color_lamp_1
+      - number.ev_charger_charging_current
+      - number.solarflow_800_pro_2_input_limit
+      - number.solarflow_800_pro_2_output_limit
+      - number.solarflow_800_pro_input_limit
+      - number.solarflow_800_pro_output_limit
+      - select.solarflow_800_pro_2_ac_mode
+      - select.solarflow_800_pro_ac_mode
+      - sensor.ac_attic_climatecontrol_room_temperature
+      - sensor.energy_production_today
+      - sensor.energy_production_today_2
+      - sensor.energy_production_today_3
+      - sensor.energy_production_today_4
+      - sensor.energy_production_tomorrow
+      - sensor.energy_production_tomorrow_2
+      - sensor.energy_production_tomorrow_3
+      - sensor.energy_production_tomorrow_4
+      - sensor.ev_charger_status
+      - sensor.gate_sensor_garage_battery
+      - sensor.microinverters_power_ac_total
+      - sensor.motion_entrance_battery
+      - sensor.motion_garage_battery
+      - sensor.shelly_phase_a_power
+      - sensor.shelly_phase_a_power_smoothed
+      - sensor.smoke_detector_kitchen_battery
+      - sensor.solar_production_estimate_today_live_total
+      - sensor.solar_production_estimate_tomorrow_total
+      - sensor.solarflow_800_pro_2_electric_level
+      - sensor.solarflow_800_pro_2_output_home_power
+      - sensor.solarflow_800_pro_2_output_pack_power
+      - sensor.solarflow_800_pro_2_solar_power1
+      - sensor.solarflow_800_pro_2_solar_power2
+      - sensor.solarflow_800_pro_2_solar_power3
+      - sensor.solarflow_800_pro_2_solar_power4
+      - sensor.solarflow_800_pro_electric_level
+      - sensor.solarflow_800_pro_output_home_power
+      - sensor.solarflow_800_pro_output_pack_power
+      - sensor.solarflow_800_pro_solar_power1
+      - sensor.solarflow_800_pro_solar_power2
+      - sensor.solarflow_800_pro_solar_power3
+      - sensor.solarflow_800_pro_solar_power4
+      - sensor.solarflow_night_target_soc
+      - sensor.solarflow_planned_high_tariff_consumption_kwh
+      - sensor.solarflow_pv_power_total
+      - sensor.solax_srgsgesgnc_ac_output_power
+      - sensor.stream_microinverter_dir_power_ac
+      - sensor.stream_microinverter_esq_power_ac
+      - sensor.tem_hum_garage_battery
+      - sensor.tem_hum_garage_temperature
+      - sensor.tem_hum_garden_battery
+      - sensor.tem_hum_garden_temperature
+      - sensor.temp_hum_attic_battery
+      - sensor.temp_hum_attic_temperature
+      - sensor.temp_hum_cozinha_battery
+      - sensor.temp_hum_cozinha_temperature
+      - sensor.temp_hum_sala_battery
+      - sensor.temp_hum_sala_temperature
+      - sensor.temp_hum_sarah_battery
+      - sensor.temp_hum_sarah_temperature
+      - sensor.temp_hum_suite_battery
+      - sensor.temp_hum_suite_temperature
+      - sensor.today_weather_forecast
+      - sensor.tomorrow_weather_forecast
+      - sensor.water_leak_sensor_garage_battery
+      - sensor.zendure_solarflow_raw
+      - sun.sun
+      - switch.ev_charger
+      - switch.sonoff_zbminir2
+      - weather.home
+    availability_entity_ids:
+      - alarm_control_panel.blink_queijas_home
+      - binary_sensor.grid_high_alert_ev
+      - binary_sensor.grid_low_safe_for_ev
+      - binary_sensor.solarflow_low_pv_day
+      - climate.attic_room_temperature
+      - device_tracker.honor_2
+      - device_tracker.sonia_s_a56_4
+      - event.home_queijas_buttons_sonoff_snzb_01m_button_1
+      - input_boolean.ev_charge_enable
+      - input_boolean.ev_session_solar
+      - input_boolean.gate_sentinel
+      - input_boolean.solarflow_emergency_charge
+      - input_boolean.solarflow_grid_zero_bypass
+      - input_boolean.solarflow_night_charge_planned
+      - input_boolean.solarflow_overnight_discharge_planned
+      - input_boolean.solarflow_overnight_plan_ready
+      - input_number.solarflow_charge_last
+      - input_number.solarflow_daily_consumption_kwh
+      - input_number.solarflow_discharge_last
+      - input_number.solarflow_soc_charge_max
+      - input_number.solarflow_soc_discharge_min
+      - input_text.zendure_last_full_date
+      - light.hue_color_lamp_1
+      - number.solarflow_800_pro_2_input_limit
+      - number.solarflow_800_pro_2_output_limit
+      - number.solarflow_800_pro_input_limit
+      - number.solarflow_800_pro_output_limit
+      - select.solarflow_800_pro_2_ac_mode
+      - select.solarflow_800_pro_ac_mode
+      - sensor.ac_attic_climatecontrol_room_temperature
+      - sensor.energy_production_today
+      - sensor.energy_production_today_2
+      - sensor.energy_production_today_3
+      - sensor.energy_production_today_4
+      - sensor.energy_production_tomorrow
+      - sensor.energy_production_tomorrow_2
+      - sensor.energy_production_tomorrow_3
+      - sensor.energy_production_tomorrow_4
+      - sensor.microinverters_power_ac_total
+      - sensor.smoke_detector_kitchen_battery
+      - sensor.solar_production_estimate_today_live_total
+      - sensor.solar_production_estimate_tomorrow_total
+      - sensor.solarflow_800_pro_2_output_home_power
+      - sensor.solarflow_800_pro_2_output_pack_power
+      - sensor.solarflow_800_pro_2_solar_power1
+      - sensor.solarflow_800_pro_2_solar_power2
+      - sensor.solarflow_800_pro_2_solar_power3
+      - sensor.solarflow_800_pro_2_solar_power4
+      - sensor.solarflow_800_pro_output_home_power
+      - sensor.solarflow_800_pro_output_pack_power
+      - sensor.solarflow_800_pro_solar_power1
+      - sensor.solarflow_800_pro_solar_power2
+      - sensor.solarflow_800_pro_solar_power3
+      - sensor.solarflow_800_pro_solar_power4
+      - sensor.solarflow_night_target_soc
+      - sensor.solarflow_planned_high_tariff_consumption_kwh
+      - sensor.solarflow_pv_power_total
+      - sensor.solax_srgsgesgnc_ac_output_power
+      - sensor.stream_microinverter_dir_power_ac
+      - sensor.stream_microinverter_esq_power_ac
+      - sensor.today_weather_forecast
+      - sensor.tomorrow_weather_forecast
+      - sensor.zendure_solarflow_raw
+      - sun.sun
+      - switch.sonoff_zbminir2
+      - weather.home
+
+  trigger:
+    - platform: event
+      event_type: entity_registry_updated
+      id: registry
+    - platform: state
+      entity_id:
+        - alarm_control_panel.blink_queijas_home
+        - binary_sensor.grid_high_alert_ev
+        - binary_sensor.grid_low_safe_for_ev
+        - binary_sensor.solarflow_low_pv_day
+        - climate.attic_room_temperature
+        - device_tracker.honor_2
+        - device_tracker.sonia_s_a56_4
+        - event.home_queijas_buttons_sonoff_snzb_01m_button_1
+        - input_boolean.ev_charge_enable
+        - input_boolean.ev_session_solar
+        - input_boolean.gate_sentinel
+        - input_boolean.solarflow_emergency_charge
+        - input_boolean.solarflow_grid_zero_bypass
+        - input_boolean.solarflow_night_charge_planned
+        - input_boolean.solarflow_overnight_discharge_planned
+        - input_boolean.solarflow_overnight_plan_ready
+        - input_number.solarflow_charge_last
+        - input_number.solarflow_daily_consumption_kwh
+        - input_number.solarflow_discharge_last
+        - input_number.solarflow_soc_charge_max
+        - input_number.solarflow_soc_discharge_min
+        - input_text.zendure_last_full_date
+        - light.hue_color_lamp_1
+        - number.solarflow_800_pro_2_input_limit
+        - number.solarflow_800_pro_2_output_limit
+        - number.solarflow_800_pro_input_limit
+        - number.solarflow_800_pro_output_limit
+        - select.solarflow_800_pro_2_ac_mode
+        - select.solarflow_800_pro_ac_mode
+        - sensor.ac_attic_climatecontrol_room_temperature
+        - sensor.energy_production_today
+        - sensor.energy_production_today_2
+        - sensor.energy_production_today_3
+        - sensor.energy_production_today_4
+        - sensor.energy_production_tomorrow
+        - sensor.energy_production_tomorrow_2
+        - sensor.energy_production_tomorrow_3
+        - sensor.energy_production_tomorrow_4
+        - sensor.microinverters_power_ac_total
+        - sensor.smoke_detector_kitchen_battery
+        - sensor.solar_production_estimate_today_live_total
+        - sensor.solar_production_estimate_tomorrow_total
+        - sensor.solarflow_800_pro_2_output_home_power
+        - sensor.solarflow_800_pro_2_output_pack_power
+        - sensor.solarflow_800_pro_2_solar_power1
+        - sensor.solarflow_800_pro_2_solar_power2
+        - sensor.solarflow_800_pro_2_solar_power3
+        - sensor.solarflow_800_pro_2_solar_power4
+        - sensor.solarflow_800_pro_output_home_power
+        - sensor.solarflow_800_pro_output_pack_power
+        - sensor.solarflow_800_pro_solar_power1
+        - sensor.solarflow_800_pro_solar_power2
+        - sensor.solarflow_800_pro_solar_power3
+        - sensor.solarflow_800_pro_solar_power4
+        - sensor.solarflow_night_target_soc
+        - sensor.solarflow_planned_high_tariff_consumption_kwh
+        - sensor.solarflow_pv_power_total
+        - sensor.solax_srgsgesgnc_ac_output_power
+        - sensor.stream_microinverter_dir_power_ac
+        - sensor.stream_microinverter_esq_power_ac
+        - sensor.today_weather_forecast
+        - sensor.tomorrow_weather_forecast
+        - sensor.zendure_solarflow_raw
+        - sun.sun
+        - switch.sonoff_zbminir2
+        - weather.home
+      to:
+        - "unknown"
+        - "unavailable"
+      for:
+        minutes: 15
+      id: unavailable
+    - platform: homeassistant
+      event: start
+      id: startup
+    - platform: time
+      at: "09:15:00"
+      id: daily_check
+
+  action:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: >-
+                {{ trigger.id == 'registry'
+                   and trigger.event.data.action == 'remove'
+                   and trigger.event.data.entity_id in watched_entity_ids }}
+          sequence:
+            - service: notify.mobile_app_v5
+              data:
+                title: "Automation entity removed"
+                message: >-
+                  {{ trigger.event.data.entity_id }} is used by an automation or
+                  referenced template, but was removed from the entity registry.
+                data:
+                  tag: "entity_registry_{{ trigger.event.data.entity_id | replace('.', '_') }}"
+        - conditions:
+            - condition: template
+              value_template: >-
+                {{ trigger.id == 'registry'
+                   and trigger.event.data.action == 'update'
+                   and trigger.event.data.old_entity_id is defined
+                   and trigger.event.data.old_entity_id in watched_entity_ids }}
+          sequence:
+            - service: notify.mobile_app_v5
+              data:
+                title: "Automation entity ID changed"
+                message: >-
+                  {{ trigger.event.data.old_entity_id }} was renamed to
+                  {{ trigger.event.data.entity_id }}. Update the automation or
+                  template references that still use the old ID.
+                data:
+                  tag: "entity_registry_{{ trigger.event.data.old_entity_id | replace('.', '_') }}"
+        - conditions:
+            - condition: template
+              value_template: "{{ trigger.id == 'unavailable' }}"
+          sequence:
+            - service: notify.mobile_app_v5
+              data:
+                title: "Automation dependency unavailable"
+                message: >-
+                  {{ trigger.to_state.name if trigger.to_state and trigger.to_state.name else trigger.entity_id }}
+                  has been {{ trigger.to_state.state if trigger.to_state else 'missing' }} for at least 15 minutes.
+                  Check automations that depend on this entity.
+                data:
+                  tag: "entity_unavailable_{{ trigger.entity_id | replace('.', '_') }}"
+                  ttl: 0
+                  priority: high
+        - conditions:
+            - condition: template
+              value_template: "{{ trigger.id in ['startup', 'daily_check'] }}"
+          sequence:
+            - delay:
+                minutes: 15
+            - repeat:
+                for_each: "{{ availability_entity_ids }}"
+                sequence:
+                  - condition: template
+                    value_template: >-
+                      {% set entity = states[repeat.item] %}
+                      {% if entity is none %}
+                        true
+                      {% else %}
+                        {{ entity.state in ['unknown', 'unavailable']
+                           and (as_timestamp(now()) - as_timestamp(entity.last_changed)) >= 900 }}
+                      {% endif %}
+                  - service: notify.mobile_app_v5
+                    data:
+                      title: "Automation dependency missing or unavailable"
+                      message: >-
+                        {{ state_attr(repeat.item, 'friendly_name') or repeat.item }}
+                        is {{ states(repeat.item) }}. Check automations that depend on this entity.
+                      data:
+                        tag: "entity_unavailable_{{ repeat.item | replace('.', '_') }}"
+                        ttl: 0
+                        priority: high

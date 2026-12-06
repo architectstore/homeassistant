@@ -22,15 +22,36 @@ are managed as a fleet: all power limits are tracked in **total watts** and spli
 | `15_solarflow_grid-breaker-guard.yaml` | **Active** | Emergency safety: cuts SolarFlow AC input if grid import sustains above 4400 W for 1 minute. |
 | `16_solarflow_grid-sensor-failsafe.yaml` | **Active** | Failsafe: if the Shelly reading is unavailable for 30 s (MQTT sensor has `expire_after: 60`), zeroes all SolarFlow charge/discharge limits and helpers (idle) and notifies. Re-checks every minute; 11/12/13 resume on their own when the reading returns. |
 | `17_solarflow_offline-alert.yaml` | **Active** | Notifies when either SolarFlow battery's SoC sensor is `unavailable` for 2 min, and again when it comes back. |
-| `20_ev-charge.yaml` | **Active** | Master enable-off stop, plus night-schedule EV charging 22:00–08:00 (13 A) gated on grid headroom. |
+| `20_ev-charge.yaml` | **Active** | Alerts if charging is enabled while connectivity is unknown/unavailable or charger status is not `charged`; stops when master enable is turned off; night schedule 22:00–08:00 (13 A) is gated on grid headroom. |
 | `21_ev-charge_sun.yaml` | **Active** | Solar-surplus EV charging (10 A): starts on sustained export, stops on sustained import (daytime only). |
 | `30_lights-backyard.yaml` | Active | Backyard light on sun schedule (sunset+30 / sunrise‑60), resyncs on HA start. |
 | `40_zigbee-status.yaml` | Active | ZHA sensor offline/online/daily-reminder and battery-low notifications. |
 | `41_gate-sentinel.yaml` | Active | Arms/disarms Blink alarm with `input_boolean.gate_sentinel`; alerts on gate/motion and on every arm/disarm; auto-arms 5 min after both tracked phones leave Wi-Fi, auto-disarms when either returns; re-arm watchdog. |
 | `50_ac-attic.yaml` | Active | Attic AC auto-cool at 26°C when attic temp > 30°C. |
+| `60_entity-dependency-watch.yaml` | Active | Alerts on registry removal/rename for entity IDs referenced by repo automations/templates; alerts when dependencies remain missing or unavailable for 15 min, with startup and daily checks. Excludes entities with dedicated offline alerts from generic availability notifications. |
 
 The remainder of this document covers the SolarFlow/EV energy automations
 (`11`–`21`) in detail.
+
+## Entity Dependency Watch
+
+`60_entity-dependency-watch.yaml` keeps an explicit inventory of entity IDs
+referenced by the automation and template YAML in this repository. It sends a
+phone alert when a watched entity is removed or renamed in the entity registry,
+and includes both IDs for a rename. It also alerts when a dependency stays
+`unknown` or `unavailable` for 15 minutes, checks again after Home Assistant
+starts, and sends a daily reminder for dependencies that remain in that state.
+Entities already covered by the Zigbee, SolarFlow, or Shelly offline automations
+are omitted from the generic availability check to avoid duplicate alerts; the
+matching Zigbee battery entities are omitted too. EV charger entities are also
+omitted from availability alerts because the charger is intentionally unplugged
+when you travel. Registry removal and rename alerts still cover those EV IDs.
+
+Update the inventory in that file when adding or changing entity references in
+automation or template YAML. No tracked automation currently calls a script;
+if an automation later starts depending on an entity through `scripts.yaml`,
+add that dependency to the inventory as well because `scripts.yaml` is not
+tracked in this repository.
 
 ---
 
@@ -210,11 +231,15 @@ for 15 min) ignores the toggle.
 
 #### 20 — Scheduled Night Charging (`20_ev-charge.yaml`)
 
-This file has **two** automations:
+This file has **three** automations:
 
-1. `ev_charge_stop_on_enable_off` — if `ev_charge_enable` is switched off while
+1. `notify_ev_charge_enable_connectivity_unavailable` — when `ev_charge_enable`
+   is switched on while `binary_sensor.ev_charger_connectivity_2` is `unknown`
+   or `unavailable`, or `sensor.ev_charger_status` is not `charged`, sends a
+   phone alert showing both states.
+2. `ev_charge_stop_on_enable_off` — if `ev_charge_enable` is switched off while
    the charger is on, stops it immediately and notifies.
-2. `ev_charger_night_schedule` — the actual night schedule:
+3. `ev_charger_night_schedule` — the actual night schedule:
    - **Start** (22:00–08:00): checks at 22:00 and when a relevant grid or
      charger state changes, including when `ev_charge_enable` turns on. It requires `ev_charge_enable = on`,
      `binary_sensor.grid_low_safe_for_ev = on` for 5 s (grid draw < 2000 W,
