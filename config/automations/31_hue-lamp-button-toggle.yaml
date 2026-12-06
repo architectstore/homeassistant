@@ -1,0 +1,15 @@
+- id: hue_color_lamp_sonoff_button_toggle
+  alias: Hue lamp toggle from Sonoff button
+  description: Toggle the Hue color lamp whenever the Queijas Sonoff button is pressed
+  triggers:
+    - trigger: state
+      entity_id: event.home_queijas_buttons_sonoff_snzb_01m_button_1
+
+  conditions: []
+
+  actions:
+    - action: light.toggle
+      target:
+        entity_id: light.hue_color_lamp_1
+
+  mode: queued

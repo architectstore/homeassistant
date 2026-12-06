@@ -39,7 +39,7 @@
       entity_id:
         - binary_sensor.grid_low_safe_for_ev
         - binary_sensor.grid_high_alert_ev
-        - binary_sensor.ev_charger_connectivity
+        - binary_sensor.ev_charger_connectivity_2
         - binary_sensor.ev_charger_problem
         - input_boolean.ev_charge_enable
 
@@ -88,7 +88,7 @@
               entity_id: switch.ev_charger
               state: "off"
             - condition: state
-              entity_id: binary_sensor.ev_charger_connectivity
+              entity_id: binary_sensor.ev_charger_connectivity_2
               state: "on"
             - condition: state
               entity_id: binary_sensor.ev_charger_problem

@@ -111,7 +111,7 @@ into the loop and causing the oscillation).
   by ≥ `min_delta` (30 W), unless it is 0.
 - Tuning knobs are the first variables in the action block.
 
-**EV export priority**: while `binary_sensor.ev_charger_connectivity` and
+**EV export priority**: while `binary_sensor.ev_charger_connectivity_2` and
 `input_boolean.ev_charge_enable` are both on and `switch.ev_charger` is off
 (the EV is a candidate to start solar-charging but hasn't yet — see auto 21),
 the battery's charge target is capped at `raw_surplus - ev_reserve_w` once

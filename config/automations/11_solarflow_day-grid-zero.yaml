@@ -197,7 +197,7 @@
         # EV priority: leave ev_reserve_w of raw surplus visible as export
         # until the EV has started (automation 21 starts at -2000 W).
         ev_ready_to_start: >-
-          {{ is_state('binary_sensor.ev_charger_connectivity', 'on')
+          {{ is_state('binary_sensor.ev_charger_connectivity_2', 'on')
              and is_state('input_boolean.ev_charge_enable', 'on')
              and is_state('switch.ev_charger', 'off') }}
         raw_surplus: "{{ last_ch - grid }}"

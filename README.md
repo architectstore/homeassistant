@@ -64,8 +64,9 @@ emergency stop applies regardless of the toggle.
   night-schedule automation above owns stop/start behaviour). Charges at 10 A.
 
 Both rely on an EVSE integration exposing `switch.ev_charger`,
-`binary_sensor.ev_charger_connectivity`, `binary_sensor.ev_charger_problem`,
-and `number.ev_charger_charging_current`.
+`sensor.ev_charger_status`, and `number.ev_charger_charging_current`. The
+connectivity and problem binary sensors are derived from the status sensor in
+`config/templates/18_ev_charger.yaml`.
 
 ## Home Security & Monitoring
 
@@ -150,8 +151,9 @@ and `number.ev_charger_charging_current`.
 - Microinverter/Solax PV sensors and 4 PV forecast sensors
   (`sensor.energy_production_today[_2/_3/_4]`) for the aggregation templates.
 - An EV charger/EVSE integrated into Home Assistant (e.g. via Tuya) exposing
-  `switch.ev_charger`, `binary_sensor.ev_charger_connectivity`,
-  `binary_sensor.ev_charger_problem`, `number.ev_charger_charging_current`.
+  `switch.ev_charger`, `sensor.ev_charger_status`, and
+  `number.ev_charger_charging_current`. Template binary sensors derive
+  connectivity and fault state from `sensor.ev_charger_status`.
 - A Blink alarm panel (`alarm_control_panel.blink_queijas_home`) and the
   AsusRouter integration (`device_tracker.honor_2`,
   `device_tracker.sonia_s_a56_2`) for the gate sentinel automation.

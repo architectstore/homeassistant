@@ -1,0 +1,14 @@
+- binary_sensor:
+    - name: "EV Charger Connectivity"
+      unique_id: ev_charger_connectivity
+      device_class: connectivity
+      availability: "{{ states('sensor.ev_charger_status') not in ['unknown', 'unavailable'] }}"
+      state: >-
+        {{ states('sensor.ev_charger_status') in
+          ['plugged_in', 'charging', 'waiting', 'paused', 'charged'] }}
+    - name: "EV Charger Problem"
+      unique_id: ev_charger_problem
+      device_class: problem
+      availability: "{{ states('sensor.ev_charger_status') not in ['unknown', 'unavailable'] }}"
+      state: >-
+        {{ states('sensor.ev_charger_status') in ['fault_unplugged', 'fault'] }}
