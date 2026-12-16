@@ -8,8 +8,11 @@
 # temperature for that same day. The manual helper is the safe fallback when
 # weather data is unavailable.
 # Energy needed from the batteries (kWh) = daily consumption in HIGH-tariff hours
-#   minus the part of the PV forecast that is actually usable (60 %).
-# Target SoC = discharge floor + need / 7.68 kWh (2 x 3.84), clamped to the
+#   minus the part of the planning PV that is actually usable (60 %).
+# Planning PV = 1 kWh when the raw forecast is strictly below 5 kWh;
+#   2 kWh from 5 through 7 kWh inclusive; above 7 kWh use the raw forecast.
+# Raw forecast sensors are not changed.
+# Target SoC = discharge floor + need / 11.52 kWh (2 x 5.76), clamped to the
 #   floor..charge-max range (charge-max is managed by automation 14).
 - sensor:
     - name: "SolarFlow planned high-tariff consumption"
@@ -83,16 +86,17 @@
         {% endfor %}
         {% set fc_fresh = ns.ok and ns.oldest < 6 * 3600 %}
         {{ is_number(states(fc_entity)) and fc_fresh
-           and is_number(states('sensor.solarflow_planned_high_tariff_consumption_kwh')) }}
+           and is_number(states('sensor.solarflow_planned_high_tariff_consumption')) }}
       state: >-
         {% set fc = states('sensor.solar_production_estimate_today_live_total'
                            if now().hour < 22 else
                            'sensor.solar_production_estimate_tomorrow_total') | float(0) %}
-        {% set use = states('sensor.solarflow_planned_high_tariff_consumption_kwh') | float(6) %}
+        {% set planning_pv = 1 if fc < 5 else 2 if fc <= 7 else fc %}
+        {% set use = states('sensor.solarflow_planned_high_tariff_consumption') | float(6) %}
         {% set floor = states('input_number.solarflow_soc_discharge_min') | float(25) %}
         {% set cap = states('input_number.solarflow_soc_charge_max') | float(90) %}
-        {% set need = use - 0.6 * fc %}
-        {% set target = floor + (need / 7.68) * 100 %}
+        {% set need = use - 0.6 * planning_pv %}
+        {% set target = floor + (need / 11.52) * 100 %}
         {{ [[target, floor] | max, cap] | min | round(0) }}
 
 - binary_sensor:
@@ -100,7 +104,7 @@
       unique_id: solarflow_low_pv_day
       icon: mdi:weather-cloudy
       availability: "{{ has_value('sensor.solarflow_night_target_soc') }}"
-      # On when the forecast leaves > ~10 % SoC (~0.8 kWh) to be bought at night tariff
+      # On when the forecast leaves > ~10 % SoC (~1.15 kWh) to be bought at night tariff
       state: >-
         {{ states('sensor.solarflow_night_target_soc') | float(0)
            > states('input_number.solarflow_soc_discharge_min') | float(25) + 10 }}

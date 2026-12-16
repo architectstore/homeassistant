@@ -7,8 +7,9 @@
 # batteries instead of the grid.
 #
 # Ownership (who may touch the inverters) - complementary with automation 11:
-#   * 12 owns charging from 22:00-08:00 only when the 22:00 decision saved a
-#     night-charge plan.
+#   * 12 owns charging from 22:00-08:00 when a night-charge plan is saved.
+#     If no overnight-discharge plan was selected, a missed charge decision
+#     can recover later in the window when valid forecast data arrives.
 #   * After the 22:00 decision, auto 11 either discharges until midnight, or
 #     continues through 07:00 if the overnight-discharge plan was saved.
 #
@@ -21,13 +22,16 @@
 - id: solarflow_night_charge_low_pv_forecast
   alias: "SolarFlow – Low-tariff night charge for low-PV day (per-battery target)"
   description: >
-    Decides at 22:00 whether to charge against the next-day forecast, then charges
+    Decides at 22:00 whether to charge against the next-day forecast, retrying
+    during the night if no overnight-discharge plan was selected, then charges
     each battery below the forecast-based target SoC (sensor.solarflow_night_target_soc)
     from 22:00-08:00 when the next day is a low-PV day. The saved decision keeps
     automation 11 from discharging during the same night.
     Ramps up gradually and backs off
     fast when the grid import approaches the contract limit.
   mode: restart
+  trace:
+    stored_traces: 50
 
   trigger:
     - platform: time_pattern
@@ -54,6 +58,7 @@
         - sensor.solarflow_night_target_soc
         - binary_sensor.solarflow_low_pv_day
         - input_boolean.solarflow_overnight_plan_ready
+        - input_boolean.solarflow_overnight_discharge_planned
         - input_boolean.solarflow_grid_zero_bypass
       id: plan_update
 
@@ -105,14 +110,17 @@
         soc_1: "{{ states('sensor.solarflow_800_pro_electric_level') | float(100) }}"
         soc_2: "{{ states('sensor.solarflow_800_pro_2_electric_level') | float(100) }}"
         overnight_plan_ready: "{{ is_state('input_boolean.solarflow_overnight_plan_ready', 'on') }}"
+        overnight_discharge_planned: "{{ is_state('input_boolean.solarflow_overnight_discharge_planned', 'on') }}"
         planned: "{{ is_state('input_boolean.solarflow_night_charge_planned', 'on') }}"
-        decision_pending: "{{ not overnight_plan_ready and (t >= '22:00' or t < '08:00') }}"
+        # A ready flag alone must not permanently suppress a missed charge plan.
+        # Preserve an explicitly selected overnight-discharge plan, but retry
+        # charging when neither operating plan was selected at 22:00.
+        decision_pending: >-
+          {{ in_charge_window
+             and (not overnight_plan_ready or not overnight_discharge_planned) }}
         owner: >-
           {{ is_state('input_boolean.solarflow_grid_zero_bypass', 'off')
-             and ((planned and ((t >= '22:00' or t < '08:00')
-                           or trigger.id == 't_0800'
-                           or (trigger.id == 'ha_startup' and t >= '08:00')))
-                  or ((t >= '22:00' or t < '08:00') and low_pv_day and decision_pending)) }}
+             and (planned or (in_charge_window and low_pv_day and decision_pending)) }}
         target_ok: "{{ has_value('sensor.solarflow_night_target_soc') }}"
         target_soc: "{{ states('sensor.solarflow_night_target_soc') | float(0) }}"
 
@@ -166,10 +174,9 @@
     - if:
         - condition: template
           value_template: >-
-            {{ not (planned and (trigger.id == 't_0800'
-                                  or (trigger.id == 'ha_startup' and t >= '08:00'))) }}
+            {{ not (planned and not in_charge_window) }}
       then:
-        - service: "input_boolean.turn_{{ 'on' if want_any or (planned and t < '08:00') else 'off' }}"
+        - service: "input_boolean.turn_{{ 'on' if want_any or (planned and in_charge_window) else 'off' }}"
           target:
             entity_id: input_boolean.solarflow_night_charge_planned
 
@@ -178,8 +185,7 @@
         - conditions:
             - condition: template
               value_template: >-
-                {{ planned and (trigger.id == 't_0800'
-                                or (trigger.id == 'ha_startup' and t >= '08:00')) }}
+                {{ planned and not in_charge_window }}
           sequence:
             - service: number.set_value
               target:
@@ -208,6 +214,20 @@
             - condition: template
               value_template: "{{ not owner }}"
           sequence:
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ in_charge_window and trigger.id in ['t_2200', 'plan_update', 'ha_startup'] }}
+              then:
+                - service: system_log.write
+                  data:
+                    level: info
+                    logger: solarflow_grid_control
+                    message: >-
+                      NIGHTCHARGE not selected: target={{ states('sensor.solarflow_night_target_soc') }}%
+                      soc={{ soc_1 }}/{{ soc_2 }}% low_pv_day={{ states('binary_sensor.solarflow_low_pv_day') }}
+                      plan_ready={{ overnight_plan_ready }} discharge_plan={{ overnight_discharge_planned }}
+                      bypass={{ states('input_boolean.solarflow_grid_zero_bypass') }} trigger={{ trigger.id }}
             - stop: "Automation 11 owns this period"
 
         # 2) Ours but outside the 22:00-08:00 charge window: idle both directions
@@ -325,3 +345,47 @@
             message: >
               NIGHTCHARGE idle: soc={{ soc_1 }}/{{ soc_2 }}% target={{ target_soc }}%
               low_pv_day={{ low_pv_day }} headroom={{ grid_headroom }}W trigger={{ trigger.id }}
+
+# Notify on plan selection, not on every charging tick. Keep notifications
+# separate from inverter control so a failed push cannot interrupt charging.
+- id: solarflow_night_charge_plan_notification
+  alias: "SolarFlow – Night-charge plan notification"
+  description: >
+    Sends a phone notification when a night-charge plan is selected, with the
+    target SoC, current battery levels, and estimated energy to add.
+  mode: single
+
+  trigger:
+    - platform: state
+      entity_id: input_boolean.solarflow_night_charge_planned
+      from: "off"
+      to: "on"
+
+  condition:
+    - condition: template
+      value_template: >-
+        {{ (now().hour >= 22 or now().hour < 8)
+           and has_value('sensor.solarflow_night_target_soc') }}
+
+  action:
+    - variables:
+        target_soc: "{{ states('sensor.solarflow_night_target_soc') | float(0) }}"
+        avail_1: "{{ has_value('sensor.solarflow_800_pro_electric_level') }}"
+        avail_2: "{{ has_value('sensor.solarflow_800_pro_2_electric_level') }}"
+        soc_1: "{{ states('sensor.solarflow_800_pro_electric_level') | float(100) }}"
+        soc_2: "{{ states('sensor.solarflow_800_pro_2_electric_level') | float(100) }}"
+        # Stored energy estimate: 5.76 kWh per battery, excluding charging losses.
+        estimated_charge_kwh: >-
+          {{ (((([target_soc - soc_1, 0] | max) if avail_1 else 0)
+              + (([target_soc - soc_2, 0] | max) if avail_2 else 0))
+             * 5.76 / 100) | round(2) }}
+    - service: notify.mobile_app_v5
+      data:
+        title: "SolarFlow: Carga noturna planeada"
+        message: >-
+          Target SoC: {{ target_soc | round(0) | int }}%.
+          Current SoC: {{ (soc_1 | round(0) | int ~ '%') if avail_1 else 'N/A' }} - {{ (soc_2 | round(0) | int ~ '%') if avail_2 else 'N/A' }}.
+          To charge kWh: {{ estimated_charge_kwh }} kWh
+          Predicted consumption: {{ states('sensor.solarflow_planned_high_tariff_consumption') }} kWh.
+        data:
+          tag: solarflow_night_charge_plan

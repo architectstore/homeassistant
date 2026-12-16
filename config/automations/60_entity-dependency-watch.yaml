@@ -84,7 +84,7 @@
       - sensor.solarflow_800_pro_solar_power3
       - sensor.solarflow_800_pro_solar_power4
       - sensor.solarflow_night_target_soc
-      - sensor.solarflow_planned_high_tariff_consumption_kwh
+      - sensor.solarflow_planned_high_tariff_consumption
       - sensor.solarflow_pv_power_total
       - sensor.solax_srgsgesgnc_ac_output_power
       - sensor.stream_microinverter_dir_power_ac
@@ -167,7 +167,7 @@
       - sensor.solarflow_800_pro_solar_power3
       - sensor.solarflow_800_pro_solar_power4
       - sensor.solarflow_night_target_soc
-      - sensor.solarflow_planned_high_tariff_consumption_kwh
+      - sensor.solarflow_planned_high_tariff_consumption
       - sensor.solarflow_pv_power_total
       - sensor.solax_srgsgesgnc_ac_output_power
       - sensor.stream_microinverter_dir_power_ac
@@ -240,7 +240,7 @@
         - sensor.solarflow_800_pro_solar_power3
         - sensor.solarflow_800_pro_solar_power4
         - sensor.solarflow_night_target_soc
-        - sensor.solarflow_planned_high_tariff_consumption_kwh
+        - sensor.solarflow_planned_high_tariff_consumption
         - sensor.solarflow_pv_power_total
         - sensor.solax_srgsgesgnc_ac_output_power
         - sensor.stream_microinverter_dir_power_ac

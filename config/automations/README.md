@@ -160,10 +160,22 @@ forecast-based target so the high-tariff day is served by the batteries.
 
 **Shared signals** (`templates/15_solarflow_plan.yaml`):
 - `sensor.solarflow_night_target_soc` = floor + (daily consumption − 60 % of the
-  PV forecast) / 7.68 kWh, clamped to floor..`soc_charge_max`. Forecast = live
+  planning PV) / 11.52 kWh, clamped to floor..`soc_charge_max`. Forecast = live
   today's total from 00:00–21:59, tomorrow's total from 22:00–23:59.
+- **Low-forecast adjustment**: use **1 kWh** as the planning PV when the raw
+  forecast is **below 5 kWh**, **2 kWh** when it is **5–7 kWh inclusive**, and
+  the raw forecast unchanged when it is **above 7 kWh**. The existing 60 %
+  usability factor is applied afterwards, so the adjusted bands contribute
+  **0.6 kWh** and **1.2 kWh**, respectively, toward house consumption.
+  This applies to both today's and tomorrow's target calculations;
+  it does not alter the raw forecast sensors or auto 18's overnight-discharge
+  eligibility thresholds. Missing or stale forecasts still prevent charging.
+  Example: with 6 kWh predicted consumption, a 4.3 kWh PV forecast, and a 25 %
+  discharge floor, the target is `25 + (6 − 0.6 × 1) / 11.52 × 100 ≈ 72 %`
+  (subject to the configured maximum SoC). With the same consumption and floor,
+  a 6 kWh forecast uses 2 kWh of planning PV and gives a target of about 67 %.
 - `binary_sensor.solarflow_low_pv_day` = target > floor + 10 %.
-- `sensor.solarflow_planned_high_tariff_consumption_kwh` selects the maximum
+- `sensor.solarflow_planned_high_tariff_consumption` selects the maximum
   forecast temperature for the same planning day: ≥18 °C = 6 kWh, 16–<18 °C =
   12 kWh, 14–<16 °C = 15 kWh, and <14 °C = 20 kWh. It uses tomorrow's forecast
   from 22:00–23:59 and today's from 00:00–21:59, keeping the planning day
@@ -178,8 +190,11 @@ that reading, with a `captured_at` timestamp, until the next 22:00 snapshot.
 Live current-day decisions use `sensor.solar_production_estimate_today_live_total`.
 
 **Ownership with auto 11**: 12 acts on its 22:00 charge decision and owns the
-inverters through 08:00 only if it saved a charge plan. Otherwise it stays out
-after the 22:00 planning handoff. Auto 11 continues until midnight when no
+inverters through 08:00 if it saved a charge plan. If neither a charge plan nor
+an overnight-discharge plan was selected, 12 keeps retrying during 22:00–08:00
+so late forecast data or temporary device unavailability cannot permanently
+lock out charging. An explicitly selected overnight-discharge plan is preserved.
+Auto 11 continues until midnight when no
 charge plan is saved, and extends through 07:00 when auto 18 selects
 high-PV overnight discharge.
 
@@ -190,6 +205,17 @@ split per battery, max 2000 W total / 1000 W per device. Charge power =
 reading already contains the charge, so headroom is added to it). The saved
 plan switches from tomorrow's to today's forecasts at midnight, covering the
 same calendar day. At the 08:00 hand-over, limits and helpers are zeroed.
+The charge plan remains latched throughout 22:00–08:00, even after reaching
+the target or restarting Home Assistant during the night.
+
+**Phone notification**: when `solarflow_night_charge_planned` changes from off to
+on during 22:00–08:00, a separate automation sends `notify.mobile_app_v5` the
+target SoC, current battery levels, predicted consumption, and estimated stored
+energy to add (5.76 kWh per battery, excluding charging losses). It does not
+notify on every charging tick or when no charge plan is selected. A selected
+plan may wait for grid headroom before actual charging starts.
+If the initial decision was missed, the notification is sent when a later retry
+selects the charge plan.
 
 The old helpers `solarflow_pv_threshold_kwh`, `solarflow_low_pv_soc_limit` and
 `solarflow_evening_soc_min` (plus `solarflow_min_delta`, `solarflow_deadband`)
