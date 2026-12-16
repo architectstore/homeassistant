@@ -3,8 +3,7 @@
 - trigger:
     - trigger: time_pattern
       hours: "/1"
-    # Refresh when the night-charge window opens, so forecast entry [0] is
-    # available for the current calendar day's charging decision.
+    # Extra refresh after midnight, when night charging uses today's forecast.
     - trigger: time
       at: "00:30:00"
     - trigger: homeassistant

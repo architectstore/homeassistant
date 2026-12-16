@@ -57,9 +57,16 @@
             # Give automation 12 time to save its higher-priority charge choice.
             - delay: "00:00:10"
             - variables:
-                pv_entity: sensor.solar_production_estimate_tomorrow_total
-                pv_base: sensor.energy_production_tomorrow
-                tomorrow_max_temp: "{{ state_attr('sensor.tomorrow_weather_forecast', 'temperature') }}"
+                # Startup recovery after midnight must plan for today, not tomorrow.
+                pv_entity: >-
+                  {{ 'sensor.solar_production_estimate_tomorrow_total' if t >= '22:00'
+                     else 'sensor.solar_production_estimate_today_live_total' }}
+                pv_base: >-
+                  {{ 'sensor.energy_production_tomorrow' if t >= '22:00'
+                     else 'sensor.energy_production_today' }}
+                forecast_max_temp: >-
+                  {{ state_attr('sensor.tomorrow_weather_forecast' if t >= '22:00'
+                                else 'sensor.today_weather_forecast', 'temperature') }}
                 pv_fresh: >-
                   {% set ns = namespace(oldest=0, ok=true) %}
                   {% for entity in [pv_base, pv_base ~ '_2', pv_base ~ '_3', pv_base ~ '_4'] %}
@@ -76,8 +83,8 @@
                   {{ has_value(pv_entity)
                      and pv_fresh
                      and states(pv_entity) | float(0) >= 17
-                     and is_number(tomorrow_max_temp)
-                     and tomorrow_max_temp | float(0) >= 18
+                     and is_number(forecast_max_temp)
+                     and forecast_max_temp | float(0) >= 18
                      and (states('sensor.solarflow_800_pro_electric_level') | float(0) > 40
                           or states('sensor.solarflow_800_pro_2_electric_level') | float(0) > 40)
                      and is_state('input_boolean.solarflow_night_charge_planned', 'off')

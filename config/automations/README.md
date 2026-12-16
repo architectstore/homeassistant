@@ -161,14 +161,16 @@ forecast-based target so the high-tariff day is served by the batteries.
 **Shared signals** (`templates/15_solarflow_plan.yaml`):
 - `sensor.solarflow_night_target_soc` = floor + (daily consumption − 60 % of the
   PV forecast) / 7.68 kWh, clamped to floor..`soc_charge_max`. Forecast = live
-  today's total from 12:00–21:59, tomorrow's total from 22:00–11:59.
+  today's total from 00:00–21:59, tomorrow's total from 22:00–23:59.
 - `binary_sensor.solarflow_low_pv_day` = target > floor + 10 %.
 - `sensor.solarflow_planned_high_tariff_consumption_kwh` selects the maximum
-  forecast temperature for the same planning day: ≥18 °C = 5 kWh, ≥16 °C =
-  10 kWh, ≥14 °C = 12 kWh, and <14 °C = 18 kWh. It uses tomorrow's forecast
-  from 22:00–11:59 and today's from 12:00–21:59.
+  forecast temperature for the same planning day: ≥18 °C = 6 kWh, 16–<18 °C =
+  12 kWh, 14–<16 °C = 15 kWh, and <14 °C = 20 kWh. It uses tomorrow's forecast
+  from 22:00–23:59 and today's from 00:00–21:59, keeping the planning day
+  aligned across midnight.
 - `input_number.solarflow_daily_consumption_kwh` remains the manual fallback
   when the selected weather forecast has no numeric maximum temperature.
+  Numeric template defaults are 6 kWh; an existing manual helper value is preserved.
 
 For forecast accuracy checks, `sensor.solar_production_estimate_today_total`
 captures `sensor.solar_production_estimate_tomorrow_total` at 22:00 and retains
@@ -186,8 +188,8 @@ high-PV overnight discharge.
 split per battery, max 2000 W total / 1000 W per device. Charge power =
 `last_charge + (4100 − grid)` capped, ramp +500 / −1000 W per tick (the grid
 reading already contains the charge, so headroom is added to it). The saved
-plan continues to use tomorrow's forecast across midnight. At the 08:00
-hand-over, limits and helpers are zeroed.
+plan switches from tomorrow's to today's forecasts at midnight, covering the
+same calendar day. At the 08:00 hand-over, limits and helpers are zeroed.
 
 The old helpers `solarflow_pv_threshold_kwh`, `solarflow_low_pv_soc_limit` and
 `solarflow_evening_soc_min` (plus `solarflow_min_delta`, `solarflow_deadband`)
@@ -280,7 +282,7 @@ This file has **three** automations:
 | `input_number.solarflow_charge_last` | 0 (max 2000) | Total charge limit last set (both devices) |
 | `input_number.solarflow_soc_discharge_min` | 25 | Configurable minimum SoC floor for discharge, set directly in the helper |
 | `input_number.solarflow_soc_charge_max` | 100 | Max SoC for solar charge absorption (managed by auto 14) |
-| `input_number.solarflow_daily_consumption_kwh` | 5 | Manual fallback consumption when the selected weather forecast has no numeric maximum temperature |
+| `input_number.solarflow_daily_consumption_kwh` | User-set (numeric fallback: 6) | Manual fallback consumption when the selected weather forecast has no numeric maximum temperature |
 | `input_boolean.solarflow_night_charge_planned` | off | Saved 22:00 night-charge decision; keeps auto 12 charging and auto 11 from discharging through the night |
 | `input_boolean.solarflow_overnight_discharge_planned` | off | Saved 22:00 decision that grants auto 11 overnight discharge until 07:00 |
 | `input_boolean.solarflow_overnight_plan_ready` | off | Marks the 22:00 charge/discharge decision complete until 08:00 |
