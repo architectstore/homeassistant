@@ -130,6 +130,58 @@ connectivity and problem binary sensors are derived from the status sensor in
 - **`templates/14_solarflow-pv.yaml`** — sums the 4 solar-string power
   sensors on each of the two SolarFlow devices into
   `sensor.solarflow_pv_power_total`.
+- **`templates/19_open_meteo_pv.yaml`** — independent Open-Meteo Advanced
+  next-day PV forecast (`sensor.open_meteo_pv_forecast_tomorrow`) for the
+  1.6 kWp flat, 0.9 kWp south, 1.9 kWp east and 1.9 kWp west arrays. The flat
+  array is omitted for its first and last two daylight production hours.
+  `sensor.open_meteo_pv_forecast_22h_snapshot` freezes the next-day estimate
+  at 22:00:30, with the forecast date and capture time in its attributes.
+  This runs **in parallel** with Forecast.Solar: the battery plans still use
+  the existing forecasts until the new model has been checked against
+  `sensor.pv_energy_daily` and its initial 0.82 performance factor calibrated.
+
+### Open-Meteo PV forecast: adjust panel power
+
+The four panel sizes can be changed **without editing YAML**. Set the following
+`input_number` helpers to the **total installed watts for that group** (not a
+percentage or an offset):
+
+| Group | Tilt / direction | Installed power | Helper |
+|---|---|---:|---|
+| Flat | 0° | 1600 W | `input_number.pv_flat_power_override_w` |
+| South | 15° / south | 900 W | `input_number.pv_south_power_override_w` |
+| East | 30° / east | 1900 W | `input_number.pv_east_power_override_w` |
+| West | 30° / west | 1900 W | `input_number.pv_west_power_override_w` |
+
+**0 means “use installed power”** for that group, so the forecast keeps its
+existing 6.3 kWp configuration until you enter an override. For example, to
+model a 1700 W flat group, set `input_number.pv_flat_power_override_w` to
+`1700`; set it back to `0` to return to 1600 W. Use an entity card on a
+dashboard, or Developer Tools → Actions → `input_number.set_value`. These
+YAML-defined helpers deliberately have no `initial`, so adjustments restore
+after Home Assistant restarts. The live tomorrow sensor and its `*_power_w`
+and `capacity_kwp` attributes update automatically; an already captured 22h
+snapshot never changes. You cannot disable a group by setting 0: 0 resets it
+to its installed value.
+
+**How the estimate is made:** the Open-Meteo hourly shortwave (GHI), diffuse
+(DHI) and direct horizontal radiation forecasts are combined with the
+`zone.home` latitude/longitude. For each hour, the date and hour determine
+the sun's seasonal angle, then direct and diffuse radiation are projected
+onto each fixed panel orientation. The first and last **two hours with
+nonzero GHI** contribute no output from the flat group, per its known shade.
+The four hourly results are summed into tomorrow's kWh with a shared initial
+loss factor of **0.82** (inverter, temperature and other losses). This factor
+is fixed until calibrated against actual generation; panel temperature and
+inverter clipping are not modelled separately. All three forecasts must be
+fresh and contain 24 matching, numeric hours for tomorrow, or the live sensor
+is unavailable rather than pretending the forecast is 0 kWh. The 22h snapshot
+remains `unknown` until its first 22:00:30 trigger.
+
+Before using this for night charging, compare several dated snapshots against
+`sensor.pv_energy_daily` near the end of the corresponding day and check the
+overall bias. The actual meter currently combines inverter AC power with
+SolarFlow PV input, so account for that measurement difference when tuning.
 
 ## Helpers
 
@@ -137,7 +189,7 @@ connectivity and problem binary sensors are derived from the status sensor in
   `solarflow_charge_last` (last commanded total watts), `solarflow_soc_discharge_min`
   / `solarflow_soc_charge_max` (SoC floor/cap, managed by auto 14),
   `solarflow_daily_consumption_kwh` (manual fallback for the night target SoC
-  when weather data is unavailable).
+  when weather data is unavailable), plus four PV array power overrides above.
   `solarflow_min_delta`, `solarflow_deadband`, `solarflow_evening_soc_min`,
   `solarflow_low_pv_soc_limit` and `solarflow_pv_threshold_kwh` are defined
   but currently unused (auto 11 hard-codes its own `min_delta` of 30 W).
