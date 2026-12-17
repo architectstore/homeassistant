@@ -42,3 +42,41 @@ solarflow_daily_consumption_kwh:
   unit_of_measurement: "kWh"
   mode: slider
   icon: mdi:home-lightning-bolt
+
+# Optional PV array size overrides. 0 = use the installed capacity in the
+# Open-Meteo template; omit `initial` so UI adjustments survive HA restarts.
+pv_flat_power_override_w:
+  name: "PV flat power override (0 = 1600 W)"
+  min: 0
+  max: 10000
+  step: 10
+  unit_of_measurement: W
+  mode: box
+  icon: mdi:solar-panel
+
+pv_south_power_override_w:
+  name: "PV south power override (0 = 900 W)"
+  min: 0
+  max: 10000
+  step: 10
+  unit_of_measurement: W
+  mode: box
+  icon: mdi:solar-panel
+
+pv_east_power_override_w:
+  name: "PV east power override (0 = 1900 W)"
+  min: 0
+  max: 10000
+  step: 10
+  unit_of_measurement: W
+  mode: box
+  icon: mdi:solar-panel
+
+pv_west_power_override_w:
+  name: "PV west power override (0 = 1900 W)"
+  min: 0
+  max: 10000
+  step: 10
+  unit_of_measurement: W
+  mode: box
+  icon: mdi:solar-panel

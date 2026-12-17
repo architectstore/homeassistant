@@ -36,6 +36,10 @@
       - input_boolean.solarflow_night_charge_planned
       - input_boolean.solarflow_overnight_discharge_planned
       - input_boolean.solarflow_overnight_plan_ready
+      - input_number.pv_east_power_override_w
+      - input_number.pv_flat_power_override_w
+      - input_number.pv_south_power_override_w
+      - input_number.pv_west_power_override_w
       - input_number.solarflow_charge_last
       - input_number.solarflow_daily_consumption_kwh
       - input_number.solarflow_discharge_last
@@ -61,9 +65,13 @@
       - sensor.energy_production_tomorrow_4
       - sensor.ev_charger_status
       - sensor.gate_sensor_garage_battery
+      - sensor.garden_open_meteo_diffuse_radiation_hourly
+      - sensor.garden_open_meteo_direct_radiation_hourly
+      - sensor.garden_open_meteo_shortwave_radiation_hourly
       - sensor.microinverters_power_ac_total
       - sensor.motion_entrance_battery
       - sensor.motion_garage_battery
+      - sensor.open_meteo_pv_forecast_tomorrow
       - sensor.shelly_phase_a_power
       - sensor.shelly_phase_a_power_smoothed
       - sensor.smoke_detector_kitchen_battery
@@ -111,6 +119,7 @@
       - switch.ev_charger
       - switch.sonoff_zbminir2
       - weather.home
+      - zone.home
     availability_entity_ids:
       - alarm_control_panel.blink_queijas_home
       - binary_sensor.grid_high_alert_ev
@@ -128,6 +137,10 @@
       - input_boolean.solarflow_night_charge_planned
       - input_boolean.solarflow_overnight_discharge_planned
       - input_boolean.solarflow_overnight_plan_ready
+      - input_number.pv_east_power_override_w
+      - input_number.pv_flat_power_override_w
+      - input_number.pv_south_power_override_w
+      - input_number.pv_west_power_override_w
       - input_number.solarflow_charge_last
       - input_number.solarflow_daily_consumption_kwh
       - input_number.solarflow_discharge_last
@@ -150,7 +163,11 @@
       - sensor.energy_production_tomorrow_2
       - sensor.energy_production_tomorrow_3
       - sensor.energy_production_tomorrow_4
+      - sensor.garden_open_meteo_diffuse_radiation_hourly
+      - sensor.garden_open_meteo_direct_radiation_hourly
+      - sensor.garden_open_meteo_shortwave_radiation_hourly
       - sensor.microinverters_power_ac_total
+      - sensor.open_meteo_pv_forecast_tomorrow
       - sensor.smoke_detector_kitchen_battery
       - sensor.solar_production_estimate_today_live_total
       - sensor.solar_production_estimate_tomorrow_total
@@ -178,6 +195,7 @@
       - sun.sun
       - switch.sonoff_zbminir2
       - weather.home
+      - zone.home
 
   trigger:
     - platform: event
@@ -201,6 +219,10 @@
         - input_boolean.solarflow_night_charge_planned
         - input_boolean.solarflow_overnight_discharge_planned
         - input_boolean.solarflow_overnight_plan_ready
+        - input_number.pv_east_power_override_w
+        - input_number.pv_flat_power_override_w
+        - input_number.pv_south_power_override_w
+        - input_number.pv_west_power_override_w
         - input_number.solarflow_charge_last
         - input_number.solarflow_daily_consumption_kwh
         - input_number.solarflow_discharge_last
@@ -223,7 +245,11 @@
         - sensor.energy_production_tomorrow_2
         - sensor.energy_production_tomorrow_3
         - sensor.energy_production_tomorrow_4
+        - sensor.garden_open_meteo_diffuse_radiation_hourly
+        - sensor.garden_open_meteo_direct_radiation_hourly
+        - sensor.garden_open_meteo_shortwave_radiation_hourly
         - sensor.microinverters_power_ac_total
+        - sensor.open_meteo_pv_forecast_tomorrow
         - sensor.smoke_detector_kitchen_battery
         - sensor.solar_production_estimate_today_live_total
         - sensor.solar_production_estimate_tomorrow_total
@@ -251,6 +277,7 @@
         - sun.sun
         - switch.sonoff_zbminir2
         - weather.home
+        - zone.home
       to:
         - "unknown"
         - "unavailable"

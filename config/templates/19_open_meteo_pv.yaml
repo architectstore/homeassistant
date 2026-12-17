@@ -1,0 +1,173 @@
+# Independent PV forecast for comparison with Forecast.Solar before switching
+# the battery controllers. All irradiation inputs are preceding-hour MEANS in
+# W/m²; each hourly kW estimate therefore contributes one kWh to the day.
+# Open-Meteo Advanced hourly sensors expose [{time: ..., value: ...}] in the
+# forecast attribute. Cloud cover is already represented in the irradiance.
+# Set the four input_number.pv_*_power_override_w helpers in the UI to change
+# array capacities. An override of 0 uses the installed values below.
+- sensor:
+    - name: "Open Meteo PV forecast tomorrow"
+      unique_id: open_meteo_pv_forecast_tomorrow
+      unit_of_measurement: "kWh"
+      device_class: energy
+      state_class: measurement
+      icon: mdi:solar-power-variant
+      availability: >-
+        {% set day = (now() + timedelta(days=1)).strftime('%Y-%m-%d') %}
+        {% set sources = [
+          'sensor.garden_open_meteo_shortwave_radiation_hourly',
+          'sensor.garden_open_meteo_diffuse_radiation_hourly',
+          'sensor.garden_open_meteo_direct_radiation_hourly'] %}
+        {% set ns = namespace(ok=is_number(state_attr('zone.home', 'latitude'))
+                                 and is_number(state_attr('zone.home', 'longitude')),
+                              times=[]) %}
+        {% for entity in sources %}
+          {% set source = states[entity] %}
+          {% set forecast = state_attr(entity, 'forecast') %}
+          {% if source is none or not has_value(entity) or forecast is not sequence
+                or forecast is string or
+                as_timestamp(now()) - as_timestamp(source.last_reported or source.last_updated) > 21600 %}
+            {% set ns.ok = false %}
+          {% else %}
+            {% set entries = forecast | selectattr('time', 'defined')
+                                      | selectattr('value', 'defined') | list %}
+            {% set times = namespace(found=[]) %}
+            {% for row in entries if (row.time | string)[:10] == day %}
+              {% if not is_number(row.value) or as_timestamp(row.time, none) is none %}
+                {% set ns.ok = false %}
+              {% endif %}
+              {% set times.found = times.found + [row.time] %}
+            {% endfor %}
+            {% if times.found | count != 24 or times.found | unique | list | count != 24 %}
+              {% set ns.ok = false %}
+            {% endif %}
+            {% if loop.first %}{% set ns.times = times.found | sort %}
+            {% elif times.found | sort != ns.times %}{% set ns.ok = false %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.ok }}
+      state: >-
+        {% set day = (now() + timedelta(days=1)).strftime('%Y-%m-%d') %}
+        {% set ghi = state_attr('sensor.garden_open_meteo_shortwave_radiation_hourly', 'forecast') or [] %}
+        {% set dhi = state_attr('sensor.garden_open_meteo_diffuse_radiation_hourly', 'forecast') or [] %}
+        {% set direct = state_attr('sensor.garden_open_meteo_direct_radiation_hourly', 'forecast') or [] %}
+        {% set hours = namespace(rows=[], lit=[]) %}
+        {% for row in ghi if (row.time | string)[:10] == day %}
+          {% set hours.rows = hours.rows + [row] %}
+          {% if row.value | float(0) > 0 %}
+            {% set hours.lit = hours.lit + [row.time] %}
+          {% endif %}
+        {% endfor %}
+        {% set lat = state_attr('zone.home', 'latitude') | float(0) * pi / 180 %}
+        {% set lon = state_attr('zone.home', 'longitude') | float(0) %}
+        {% set tilt_s = 15 * pi / 180 %}
+        {% set tilt_ew = 30 * pi / 180 %}
+        {% set flat_override = states('input_number.pv_flat_power_override_w') | float(0) %}
+        {% set south_override = states('input_number.pv_south_power_override_w') | float(0) %}
+        {% set east_override = states('input_number.pv_east_power_override_w') | float(0) %}
+        {% set west_override = states('input_number.pv_west_power_override_w') | float(0) %}
+        {% set flat_kwp = (flat_override if flat_override > 0 else 1600) / 1000 %}
+        {% set south_kwp = (south_override if south_override > 0 else 900) / 1000 %}
+        {% set east_kwp = (east_override if east_override > 0 else 1900) / 1000 %}
+        {% set west_kwp = (west_override if west_override > 0 else 1900) / 1000 %}
+        {% set total = namespace(kwh=0) %}
+        {% for row in hours.rows %}
+          {% set horizontal = [row.value | float(0), 0] | max %}
+          {% if horizontal > 0 %}
+            {% set diffuse = [dhi | selectattr('time', 'eq', row.time)
+                                    | map(attribute='value') | first | float(0), 0] | max %}
+            {% set beam = [direct | selectattr('time', 'eq', row.time)
+                                   | map(attribute='value') | first | float(0), 0] | max %}
+            {# Irradiance is averaged over the PREVIOUS hour: use its midpoint. #}
+            {% set midpoint = as_timestamp(row.time) - 1800 %}
+            {% set doy = (as_datetime(midpoint) | as_local).strftime('%j') | int %}
+            {% set utc_hour = (midpoint % 86400) / 3600 %}
+            {% set gamma = 2 * pi / 365 * (doy - 1 + (utc_hour - 12) / 24) %}
+            {% set eqtime = 229.18 * (0.000075 + 0.001868 * cos(gamma)
+                           - 0.032077 * sin(gamma) - 0.014615 * cos(2 * gamma)
+                           - 0.040849 * sin(2 * gamma)) %}
+            {% set decl = 0.006918 - 0.399912 * cos(gamma) + 0.070257 * sin(gamma)
+                          - 0.006758 * cos(2 * gamma) + 0.000907 * sin(2 * gamma)
+                          - 0.002697 * cos(3 * gamma) + 0.00148 * sin(3 * gamma) %}
+            {% set ha = ((utc_hour * 60 + eqtime + 4 * lon) / 4 - 180) * pi / 180 %}
+            {# Sun vector: east, north and up in local horizontal coordinates. #}
+            {% set east = -cos(decl) * sin(ha) %}
+            {% set north = cos(lat) * sin(decl) - sin(lat) * cos(decl) * cos(ha) %}
+            {% set up = sin(lat) * sin(decl) + cos(lat) * cos(decl) * cos(ha) %}
+            {# Direct radiation is HORIZONTAL (not DNI). Guard near the horizon. #}
+            {% set beam_h = [beam, [horizontal - diffuse, 0] | max] | min %}
+            {% set dni = 0 if up <= 0 else
+                         [beam_h / ([up, 0.1] | max), 1100] | min %}
+            {# Isotropic diffuse sky + 20% ground reflection; compass angles
+               180° south, 90° east, 270° west. #}
+            {% set south = dni * ([cos(tilt_s) * up - sin(tilt_s) * north, 0] | max)
+                         + diffuse * (1 + cos(tilt_s)) / 2
+                         + horizontal * 0.2 * (1 - cos(tilt_s)) / 2 %}
+            {% set east_pv = dni * ([cos(tilt_ew) * up + sin(tilt_ew) * east, 0] | max)
+                           + diffuse * (1 + cos(tilt_ew)) / 2
+                           + horizontal * 0.2 * (1 - cos(tilt_ew)) / 2 %}
+            {% set west_pv = dni * ([cos(tilt_ew) * up - sin(tilt_ew) * east, 0] | max)
+                           + diffuse * (1 + cos(tilt_ew)) / 2
+                           + horizontal * 0.2 * (1 - cos(tilt_ew)) / 2 %}
+            {# First/last two hours with GHI > 0: flat array fully shaded. #}
+            {% set flat = 0 if row.time in hours.lit[:2] or row.time in hours.lit[-2:]
+                          else horizontal %}
+            {# kWp * W/m² / 1000 = kW. 0.82 is an initial AC/loss factor,
+               to be calibrated against observed daily PV production. #}
+            {% set total.kwh = total.kwh
+                               + (flat_kwp * flat + south_kwp * south
+                                  + east_kwp * east_pv + west_kwp * west_pv) / 1000 * 0.82 %}
+          {% endif %}
+        {% endfor %}
+        {{ total.kwh | round(2) }}
+      attributes:
+        forecast_date: "{{ (now() + timedelta(days=1)).strftime('%Y-%m-%d') }}"
+        capacity_kwp: >-
+          {% set sizes = [
+            ('input_number.pv_flat_power_override_w', 1600),
+            ('input_number.pv_south_power_override_w', 900),
+            ('input_number.pv_east_power_override_w', 1900),
+            ('input_number.pv_west_power_override_w', 1900)] %}
+          {% set total = namespace(w=0) %}
+          {% for entity, installed in sizes %}
+            {% set override = states(entity) | float(0) %}
+            {% set total.w = total.w + (override if override > 0 else installed) %}
+          {% endfor %}
+          {{ (total.w / 1000) | round(2) }}
+        flat_power_w: >-
+          {% set override = states('input_number.pv_flat_power_override_w') | float(0) %}
+          {{ override | int if override > 0 else 1600 }}
+        south_power_w: >-
+          {% set override = states('input_number.pv_south_power_override_w') | float(0) %}
+          {{ override | int if override > 0 else 900 }}
+        east_power_w: >-
+          {% set override = states('input_number.pv_east_power_override_w') | float(0) %}
+          {{ override | int if override > 0 else 1900 }}
+        west_power_w: >-
+          {% set override = states('input_number.pv_west_power_override_w') | float(0) %}
+          {{ override | int if override > 0 else 1900 }}
+        performance_factor: 0.82
+        flat_shaded_hours_each_end: 2
+
+# Frozen, dated 22:00 estimate. This remains unchanged through the following
+# day, so it can be compared directly with sensor.pv_energy_daily afterwards.
+- trigger:
+    - trigger: time
+      at: "22:00:30"
+  sensor:
+    - name: "Open Meteo PV forecast 22h snapshot"
+      unique_id: open_meteo_pv_forecast_22h_snapshot
+      unit_of_measurement: "kWh"
+      device_class: energy
+      state_class: measurement
+      icon: mdi:solar-power-variant-outline
+      availability: >-
+        {{ has_value('sensor.open_meteo_pv_forecast_tomorrow')
+           and state_attr('sensor.open_meteo_pv_forecast_tomorrow', 'forecast_date')
+               == (now() + timedelta(days=1)).strftime('%Y-%m-%d') }}
+      state: "{{ states('sensor.open_meteo_pv_forecast_tomorrow') }}"
+      attributes:
+        forecast_for: "{{ (now() + timedelta(days=1)).strftime('%Y-%m-%d') }}"
+        captured_at: "{{ now().isoformat() }}"
+        forecast_source: sensor.open_meteo_pv_forecast_tomorrow
