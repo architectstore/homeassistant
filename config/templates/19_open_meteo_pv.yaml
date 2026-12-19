@@ -1,5 +1,5 @@
-# Independent PV forecast for comparison with Forecast.Solar before switching
-# the battery controllers. All irradiation inputs are preceding-hour MEANS in
+# PV forecast whose dated 22:00:30 snapshot feeds the battery controllers.
+# All irradiation inputs are preceding-hour MEANS in
 # W/m²; each hourly kW estimate therefore contributes one kWh to the day.
 # Open-Meteo Advanced hourly sensors expose [{time: ..., value: ...}] in the
 # forecast attribute. Cloud cover is already represented in the irradiance.

@@ -99,7 +99,13 @@ extends discharge through 07:00. It requires a fresh next-day PV forecast of
 at least 17 kWh, a forecast maximum temperature of at least 18 °C, and at
 least one battery above 40% SoC. During the overnight
 extension, each battery stops discharging at 40% SoC. A charge plan from auto
-12 takes priority and keeps auto 11 out through 08:00.
+12 takes priority and keeps auto 11 out through 08:00, unless the grid-zero
+bypass toggle is on. The bypass cancels the saved charge plan and gives auto
+11 control at any hour, including after 08:00 with a stale charge plan.
+Inherited night charging is stopped without waiting for the settle gate.
+Forecast-based evening holds and the planned overnight 40% floor are bypassed;
+the configured per-battery discharge floor and solar-only charging still apply.
+Manual emergency charging (auto 13) remains a separate, higher-priority override.
 
 **Control law (rewritten)**: one signed battery command `p` (+ discharge,
 − charge) is moved each cycle by `gain × (grid − target_import)` from the
@@ -142,13 +148,13 @@ threshold (the 300 W margin keeps the grid clearly below it) instead of the batt
 starts drawing, the cap lifts and the battery is free to use any leftover
 surplus.
 
-**Night**: at 22:00 auto 12 evaluates the next-day forecast and starts charging
-immediately if its existing low-PV/target conditions require it. After a short
-handoff delay, auto 18 saves the overnight-discharge choice from the same
-next-day forecast, but only when auto 12 did not plan to charge. If neither
-plan is selected, auto 11 discharges until midnight and then idles. The
-planning sensors use tomorrow's PV and temperature forecasts from 22:00 through
-11:59, keeping the night decision stable across midnight.
+**Night**: auto 12 evaluates the next-day Open-Meteo snapshot when it is saved
+at 22:00:30 and starts charging if its existing low-PV/target conditions require
+it. Auto 18 waits until 22:00:40 to save the overnight-discharge choice from
+the same snapshot, but only when auto 12 did not plan to charge. If neither
+plan is selected, auto 11 discharges until midnight and then idles. The dated
+PV snapshot remains the same across midnight; temperature forecasting rules
+are unchanged. Yesterday's snapshot cannot start a new plan at 22:00.
 
 ---
 
@@ -160,20 +166,18 @@ forecast-based target so the high-tariff day is served by the batteries.
 
 **Shared signals** (`templates/15_solarflow_plan.yaml`):
 - `sensor.solarflow_night_target_soc` = floor + (daily consumption − 60 % of the
-  planning PV) / 11.52 kWh, clamped to floor..`soc_charge_max`. Forecast = live
-  today's total from 00:00–21:59, tomorrow's total from 22:00–23:59.
-- **Low-forecast adjustment**: use **1 kWh** as the planning PV when the raw
-  forecast is **below 5 kWh**, **2 kWh** when it is **5–7 kWh inclusive**, and
-  the raw forecast unchanged when it is **above 7 kWh**. The existing 60 %
-  usability factor is applied afterwards, so the adjusted bands contribute
-  **0.6 kWh** and **1.2 kWh**, respectively, toward house consumption.
-  This applies to both today's and tomorrow's target calculations;
-  it does not alter the raw forecast sensors or auto 18's overnight-discharge
-  eligibility thresholds. Missing or stale forecasts still prevent charging.
-  Example: with 6 kWh predicted consumption, a 4.3 kWh PV forecast, and a 25 %
-  discharge floor, the target is `25 + (6 − 0.6 × 1) / 11.52 × 100 ≈ 72 %`
-  (subject to the configured maximum SoC). With the same consumption and floor,
-  a 6 kWh forecast uses 2 kWh of planning PV and gives a target of about 67 %.
+  planning PV) / 11.52 kWh, clamped to floor..`soc_charge_max`.
+- `sensor.solarflow_planning_pv_forecast` reads the dated
+  `sensor.open_meteo_pv_forecast_22h_snapshot`. It requires today's forecast date
+  from 00:00–21:59 and tomorrow's from 22:00–23:59. The Open-Meteo calculation
+  validates source freshness before capture; the frozen snapshot does not
+  expire six hours into the night. No Forecast.Solar fallback is used.
+- **Actual forecast value**: use the Open-Meteo snapshot's kWh directly;
+  the old below-5 / 5–7 kWh replacement bands have been removed. The existing
+  60 % usable-PV factor and SoC clamps remain. Missing or wrongly dated snapshots
+  still prevent new charging decisions. Example: with 6 kWh consumption,
+  a 4.3 kWh snapshot, and a 25 % discharge floor, the target is
+  `25 + (6 − 0.6 × 4.3) / 11.52 × 100 ≈ 55 %`.
 - `binary_sensor.solarflow_low_pv_day` = target > floor + 10 %.
 - `sensor.solarflow_planned_high_tariff_consumption` selects the maximum
   forecast temperature for the same planning day: ≥18 °C = 6 kWh, 16–<18 °C =
@@ -185,9 +189,15 @@ forecast-based target so the high-tariff day is served by the batteries.
   Numeric template defaults are 6 kWh; an existing manual helper value is preserved.
 
 For forecast accuracy checks, `sensor.solar_production_estimate_today_total`
-captures `sensor.solar_production_estimate_tomorrow_total` at 22:00 and retains
-that reading, with a `captured_at` timestamp, until the next 22:00 snapshot.
-Live current-day decisions use `sensor.solar_production_estimate_today_live_total`.
+now captures `sensor.open_meteo_pv_forecast_tomorrow` at 22:00:30 and retains
+that reading, with a dated `forecast_for` and `captured_at` timestamp, until
+the next nightly snapshot. Its entity ID is unchanged for existing dashboards.
+It captures alongside the planning snapshot and reads the live Open-Meteo
+calculation to avoid same-time trigger ordering issues. Invalid or wrongly dated forecasts
+make the snapshot unavailable. Battery charge targets, the evening PV hold,
+and the overnight-discharge decision use the shared Open-Meteo planning
+snapshot instead of the live Forecast.Solar totals. Forecast.Solar sensors
+remain available for comparison.
 
 **Ownership with auto 11**: 12 acts on its 22:00 charge decision and owns the
 inverters through 08:00 if it saved a charge plan. If neither a charge plan nor
@@ -203,8 +213,8 @@ high-PV overnight discharge.
 split per battery, max 2000 W total / 1000 W per device. Charge power =
 `last_charge + (4100 − grid)` capped, ramp +500 / −1000 W per tick (the grid
 reading already contains the charge, so headroom is added to it). The saved
-plan switches from tomorrow's to today's forecasts at midnight, covering the
-same calendar day. At the 08:00 hand-over, limits and helpers are zeroed.
+PV snapshot stays unchanged at midnight, covering the same calendar day.
+At the 08:00 hand-over, limits and helpers are zeroed.
 The charge plan remains latched throughout 22:00–08:00, even after reaching
 the target or restarting Home Assistant during the night.
 

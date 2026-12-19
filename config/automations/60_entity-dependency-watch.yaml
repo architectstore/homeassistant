@@ -71,6 +71,7 @@
       - sensor.microinverters_power_ac_total
       - sensor.motion_entrance_battery
       - sensor.motion_garage_battery
+      - sensor.open_meteo_pv_forecast_22h_snapshot
       - sensor.open_meteo_pv_forecast_tomorrow
       - sensor.shelly_phase_a_power
       - sensor.shelly_phase_a_power_smoothed
@@ -93,6 +94,7 @@
       - sensor.solarflow_800_pro_solar_power4
       - sensor.solarflow_night_target_soc
       - sensor.solarflow_planned_high_tariff_consumption
+      - sensor.solarflow_planning_pv_forecast
       - sensor.solarflow_pv_power_total
       - sensor.solax_srgsgesgnc_ac_output_power
       - sensor.stream_microinverter_dir_power_ac
@@ -167,6 +169,7 @@
       - sensor.garden_open_meteo_direct_radiation_hourly
       - sensor.garden_open_meteo_shortwave_radiation_hourly
       - sensor.microinverters_power_ac_total
+      - sensor.open_meteo_pv_forecast_22h_snapshot
       - sensor.open_meteo_pv_forecast_tomorrow
       - sensor.smoke_detector_kitchen_battery
       - sensor.solar_production_estimate_today_live_total
@@ -185,6 +188,7 @@
       - sensor.solarflow_800_pro_solar_power4
       - sensor.solarflow_night_target_soc
       - sensor.solarflow_planned_high_tariff_consumption
+      - sensor.solarflow_planning_pv_forecast
       - sensor.solarflow_pv_power_total
       - sensor.solax_srgsgesgnc_ac_output_power
       - sensor.stream_microinverter_dir_power_ac
@@ -249,6 +253,7 @@
         - sensor.garden_open_meteo_direct_radiation_hourly
         - sensor.garden_open_meteo_shortwave_radiation_hourly
         - sensor.microinverters_power_ac_total
+        - sensor.open_meteo_pv_forecast_22h_snapshot
         - sensor.open_meteo_pv_forecast_tomorrow
         - sensor.smoke_detector_kitchen_battery
         - sensor.solar_production_estimate_today_live_total
@@ -267,6 +272,7 @@
         - sensor.solarflow_800_pro_solar_power4
         - sensor.solarflow_night_target_soc
         - sensor.solarflow_planned_high_tariff_consumption
+        - sensor.solarflow_planning_pv_forecast
         - sensor.solarflow_pv_power_total
         - sensor.solax_srgsgesgnc_ac_output_power
         - sensor.stream_microinverter_dir_power_ac

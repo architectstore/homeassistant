@@ -1,17 +1,23 @@
+# Keep the existing snapshot entity ID for dashboards/history and capture at
+# the same time as the planning snapshot. Read the validated calculation
+# directly to avoid depending on same-time trigger execution order.
 - trigger:
     - platform: time
-      at: "22:00:00"
+      at: "22:00:30"
   sensor:
     - name: "Solar production estimate today (total)"
       unique_id: solar_production_estimate_today_total
       unit_of_measurement: "kWh"
       device_class: energy
       state_class: measurement
-      state: "{{ states('sensor.solar_production_estimate_tomorrow_total') }}"
-      availability: "{{ is_number(states('sensor.solar_production_estimate_tomorrow_total')) }}"
+      state: "{{ states('sensor.open_meteo_pv_forecast_tomorrow') }}"
+      availability: >-
+        {{ is_number(states('sensor.open_meteo_pv_forecast_tomorrow'))
+           and state_attr('sensor.open_meteo_pv_forecast_tomorrow', 'forecast_date')
+               == (now() + timedelta(days=1)).strftime('%Y-%m-%d') }}
       attributes:
-        forecast_source: sensor.solar_production_estimate_tomorrow_total
-        forecast_for: tomorrow
+        forecast_source: sensor.open_meteo_pv_forecast_tomorrow
+        forecast_for: "{{ (now() + timedelta(days=1)).strftime('%Y-%m-%d') }}"
         captured_at: "{{ now().isoformat() }}"
 
 - sensor:

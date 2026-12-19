@@ -54,31 +54,17 @@
                 entity_id:
                   - input_boolean.solarflow_overnight_discharge_planned
                   - input_boolean.solarflow_overnight_plan_ready
-            # Give automation 12 time to save its higher-priority charge choice.
-            - delay: "00:00:10"
+            # The Open-Meteo snapshot is captured at 22:00:30. Allow another
+            # 10 seconds for automation 12 to save its higher-priority choice.
+            - delay: "00:00:40"
             - variables:
-                # Startup recovery after midnight must plan for today, not tomorrow.
-                pv_entity: >-
-                  {{ 'sensor.solar_production_estimate_tomorrow_total' if t >= '22:00'
-                     else 'sensor.solar_production_estimate_today_live_total' }}
-                pv_base: >-
-                  {{ 'sensor.energy_production_tomorrow' if t >= '22:00'
-                     else 'sensor.energy_production_today' }}
+                # This shared sensor validates the snapshot's planning date,
+                # including startup recovery after midnight.
+                pv_entity: sensor.solarflow_planning_pv_forecast
                 forecast_max_temp: >-
                   {{ state_attr('sensor.tomorrow_weather_forecast' if t >= '22:00'
                                 else 'sensor.today_weather_forecast', 'temperature') }}
-                pv_fresh: >-
-                  {% set ns = namespace(oldest=0, ok=true) %}
-                  {% for entity in [pv_base, pv_base ~ '_2', pv_base ~ '_3', pv_base ~ '_4'] %}
-                    {% set source = states[entity] %}
-                    {% if source is none %}
-                      {% set ns.ok = false %}
-                    {% else %}
-                      {% set age = as_timestamp(now()) - as_timestamp(source.last_reported or source.last_updated) %}
-                      {% set ns.oldest = [ns.oldest, age] | max %}
-                    {% endif %}
-                  {% endfor %}
-                  {{ ns.ok and ns.oldest < 6 * 3600 }}
+                pv_fresh: "{{ has_value(pv_entity) }}"
                 eligible: >-
                   {{ has_value(pv_entity)
                      and pv_fresh

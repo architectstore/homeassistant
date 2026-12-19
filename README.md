@@ -113,15 +113,16 @@ connectivity and problem binary sensors are derived from the status sensor in
 - **`sensors/12_ecoflow_total.yaml`** + **`templates/12_ecoflow.yaml`** —
   sums two microinverter AC power sensors and integrates to an energy sensor.
 - **`templates/11_solar.yaml`** — captures the next-day forecast in
-  `sensor.solar_production_estimate_today_total` at 22:00 for next-day accuracy
+  `sensor.solar_production_estimate_today_total` from Open-Meteo at 22:00:30 for next-day accuracy
   checks, keeps a live current-day aggregate in
-  `sensor.solar_production_estimate_today_live_total` for automation decisions,
+  `sensor.solar_production_estimate_today_live_total` for Forecast.Solar comparison,
   and combines Solax/microinverter/SolarFlow instantaneous power into
   `sensor.pv_power_total_aggregated`.
 - **`templates/13_grid_safety.yaml`** — `binary_sensor.grid_low_safe_for_ev`
   (< 2000 W) and `binary_sensor.grid_high_alert_ev` (> 4900 W), gating the EV
   night-schedule automation.
-- **`templates/15_solarflow_plan.yaml`** — temperature-derived expected
+- **`templates/15_solarflow_plan.yaml`** — dated Open-Meteo planning PV,
+  temperature-derived expected
   consumption, `sensor.solarflow_night_target_soc`, and
   `binary_sensor.solarflow_low_pv_day`, the forecast-based plan used by autos
   11 and 12.
@@ -136,9 +137,11 @@ connectivity and problem binary sensors are derived from the status sensor in
   array is omitted for its first and last two daylight production hours.
   `sensor.open_meteo_pv_forecast_22h_snapshot` freezes the next-day estimate
   at 22:00:30, with the forecast date and capture time in its attributes.
-  This runs **in parallel** with Forecast.Solar: the battery plans still use
-  the existing forecasts until the new model has been checked against
-  `sensor.pv_energy_daily` and its initial 0.82 performance factor calibrated.
+  This snapshot now feeds battery charge targets, evening PV holds and
+  overnight-discharge planning. Its actual kWh value is used without the old
+  1/2 kWh replacement bands; the 60% usable-PV factor and SoC limits remain.
+  Forecast.Solar sensors remain for comparison. Compare the model against
+  `sensor.pv_energy_daily` to calibrate its initial 0.82 performance factor.
 
 ### Open-Meteo PV forecast: adjust panel power
 

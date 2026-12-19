@@ -102,8 +102,9 @@
     - condition: template
       value_template: >-
         {% set t = now().strftime('%H:%M') %}
-        {{ not (t >= '08:00'
-                and is_state('input_boolean.solarflow_night_charge_planned', 'on')) }}
+        {{ is_state('input_boolean.solarflow_grid_zero_bypass', 'on')
+           or not (t >= '08:00'
+                   and is_state('input_boolean.solarflow_night_charge_planned', 'on')) }}
     # A saved night-charge plan owns 22:00-08:00.
     - condition: template
       value_template: >
@@ -166,6 +167,7 @@
         # ---------------- policy ----------------
         soc_discharge_min: "{{ states('input_number.solarflow_soc_discharge_min') | float(25) | int }}"
         soc_charge_max: "{{ states('input_number.solarflow_soc_charge_max') | float(90) | int }}"
+        grid_zero_bypass: "{{ is_state('input_boolean.solarflow_grid_zero_bypass', 'on') }}"
         # Evening hold: from 22:00, a battery is not discharged when BOTH of:
         #   - its SoC is under evening_hold_soc
         #   - tomorrow's PV forecast is under evening_hold_pv_kwh
@@ -173,12 +175,13 @@
         # day. Treated like the floor below.
         evening_hold_pv_kwh: 10
         evening_hold_soc: 40
-        pv_forecast_tomorrow: "{{ states('sensor.solar_production_estimate_tomorrow_total') | float(999) }}"
-        evening_hold: "{{ now().strftime('%H:%M') >= '22:00' and pv_forecast_tomorrow < evening_hold_pv_kwh }}"
+        pv_forecast_tomorrow: "{{ states('sensor.solarflow_planning_pv_forecast') | float(999) }}"
+        evening_hold: "{{ not grid_zero_bypass and now().strftime('%H:%M') >= '22:00' and pv_forecast_tomorrow < evening_hold_pv_kwh }}"
         # A saved 22:00 high-PV plan permits discharge from 22:00-07:00, but
         # only while the individual battery remains above 40% SoC.
         overnight_discharge_planned: >-
-          {{ (now().strftime('%H:%M') >= '22:00'
+          {{ not grid_zero_bypass
+             and (now().strftime('%H:%M') >= '22:00'
               or now().strftime('%H:%M') < '07:00')
              and is_state('input_boolean.solarflow_overnight_discharge_planned', 'on') }}
         overnight_discharge_soc_min: 40
@@ -239,6 +242,9 @@
                  as_timestamp(states.input_number.solarflow_charge_last.last_changed)] | max) }}
         settled: "{{ cmd_age_s | float(999) >= settle_s }}"
         floor_cutoff_pending: "{{ (floor_1 and out1_now > 0) or (floor_2 and out2_now > 0) }}"
+        # Cancel inherited night charging immediately, even in the settle gate
+        # or when helpers were reset on restart but device limits stayed set.
+        charge_cutoff_pending: "{{ grid_zero_bypass and ch_limit == 0 and (last_ch > 0 or in1_now > 0 or in2_now > 0) }}"
         changed: >-
           {{ p_target != p_last
              and ((p_target - p_last) | abs >= min_delta or p_target == 0 or p_last == 0) }}
@@ -248,7 +254,7 @@
              or (has_value('number.solarflow_800_pro_2_output_limit') and (out2_now - d2) | abs > 30)
              or (has_value('number.solarflow_800_pro_input_limit') and (in1_now - c1) | abs > 30)
              or (has_value('number.solarflow_800_pro_2_input_limit') and (in2_now - c2) | abs > 30) }}
-        act: "{{ (settled or floor_cutoff_pending) and (changed or mismatch) }}"
+        act: "{{ (settled or floor_cutoff_pending or charge_cutoff_pending) and (changed or mismatch or charge_cutoff_pending) }}"
 
     # With neither night plan nor bypass selected, stop any discharge at midnight and
     # leave the batteries idle until the 07:00 day-control start.

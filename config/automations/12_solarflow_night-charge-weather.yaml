@@ -81,6 +81,27 @@
     - condition: state
       entity_id: input_boolean.solarflow_emergency_charge
       state: "off"
+
+  action:
+    # The manual override cancels the latch, not just new charge decisions.
+    # Do this before checking battery data so an offline battery cannot leave
+    # a stale charge plan blocking automation 11. Only automation 11 writes
+    # inverter limits during bypass, avoiding competing handoff commands.
+    - if:
+        - condition: state
+          entity_id: input_boolean.solarflow_grid_zero_bypass
+          state: "on"
+      then:
+        - if:
+            - condition: state
+              entity_id: input_boolean.solarflow_night_charge_planned
+              state: "on"
+          then:
+            - service: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.solarflow_night_charge_planned
+        - stop: "Grid-zero override owns the inverters; night charge cancelled"
+
     - condition: template
       value_template: >
         {{ (has_value('sensor.solarflow_800_pro_electric_level')
@@ -88,7 +109,6 @@
            and has_value('number.solarflow_800_pro_input_limit')
            and has_value('number.solarflow_800_pro_output_limit') }}
 
-  action:
     - variables:
         # ---------------- tuning ----------------
         grid_ceiling: 4100      # W - kept under breaker guard (4400) and EV stop (4900 x 15 min)
@@ -121,7 +141,16 @@
         owner: >-
           {{ is_state('input_boolean.solarflow_grid_zero_bypass', 'off')
              and (planned or (in_charge_window and low_pv_day and decision_pending)) }}
-        target_ok: "{{ has_value('sensor.solarflow_night_target_soc') }}"
+        # At 22:00 the derived sensors may still expose yesterday's values
+        # for an instant. Require both the raw snapshot and the computed target
+        # to carry the new planning date before starting/continuing charging.
+        target_ok: >-
+          {% set day = (now() + timedelta(days=1)).strftime('%Y-%m-%d')
+                       if t >= '22:00' else now().strftime('%Y-%m-%d') %}
+          {{ has_value('sensor.solarflow_night_target_soc')
+             and has_value('sensor.open_meteo_pv_forecast_22h_snapshot')
+             and state_attr('sensor.open_meteo_pv_forecast_22h_snapshot', 'forecast_for') == day
+             and state_attr('sensor.solarflow_night_target_soc', 'forecast_for') == day }}
         target_soc: "{{ states('sensor.solarflow_night_target_soc') | float(0) }}"
 
         # A battery wants charge if clearly below target, or if the plan is
