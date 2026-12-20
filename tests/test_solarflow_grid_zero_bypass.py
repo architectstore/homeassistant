@@ -29,6 +29,7 @@ class GridZeroBypassTests(unittest.TestCase):
             BYPASS: "on" if bypass else "off",
             PLAN: "on",
             "input_boolean.solarflow_emergency_charge": "off",
+            "input_boolean.solarflow_force_idle": "off",
             "input_boolean.solarflow_overnight_discharge_planned": "off",
             "sensor.shelly_phase_a_power": "2300",
             "input_number.solarflow_charge_last": str(helper_charge),
@@ -144,7 +145,7 @@ class GridZeroBypassTests(unittest.TestCase):
         }])
         self.assertIn("stop", first["then"][1])
         self.assertEqual(NIGHT["action"][1]["condition"], "template")
-        self.assertEqual(len(NIGHT["condition"]), 1)  # Emergency override only.
+        self.assertEqual(len(NIGHT["condition"]), 2)  # Emergency and master idle.
 
 
 if __name__ == "__main__":

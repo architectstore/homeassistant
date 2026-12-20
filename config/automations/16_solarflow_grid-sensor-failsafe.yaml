@@ -47,6 +47,10 @@
         {{ trigger.id == 'lost' or
            (now() - states.sensor.shelly_phase_a_power.last_changed).total_seconds() > 30 }}
 
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
+      state: "off"
+
   action:
     - variables:
         limits_dirty: >-

@@ -79,6 +79,7 @@
         - input_boolean.solarflow_overnight_plan_ready
         - input_boolean.solarflow_night_charge_planned
         - input_boolean.solarflow_grid_zero_bypass
+        - input_boolean.solarflow_force_idle
       id: overnight_plan_update
     - platform: homeassistant
       event: start
@@ -124,6 +125,10 @@
                 (has_value('sensor.solarflow_800_pro_2_electric_level')
                  and has_value('number.solarflow_800_pro_2_output_limit')
                  and has_value('number.solarflow_800_pro_2_input_limit'))) }}
+
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
+      state: "off"
 
   action:
     - variables:

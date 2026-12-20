@@ -36,6 +36,10 @@
     - platform: state
       entity_id: input_boolean.solarflow_emergency_charge
       id: toggle
+    - platform: state
+      entity_id: input_boolean.solarflow_force_idle
+      to: "off"
+      id: idle_release
     - platform: homeassistant
       event: start
       id: ha_startup
@@ -46,6 +50,11 @@
       to: "on"
       for: "06:00:00"
       id: timeout
+
+  condition:
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
+      state: "off"
 
   action:
     - variables:

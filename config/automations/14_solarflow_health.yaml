@@ -9,6 +9,10 @@
     stored_traces: 20
 
   trigger:
+    - platform: state
+      entity_id: input_boolean.solarflow_force_idle
+      to: "off"
+      id: hourly_recalc
     # Full event: every online battery >= ~99 % for 20 min
     - platform: template
       value_template: >-
@@ -31,6 +35,11 @@
     - platform: homeassistant
       event: start
       id: ha_start
+
+  condition:
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
+      state: "off"
 
   action:
     # Record the full date FIRST, so the cap computed below already sees it

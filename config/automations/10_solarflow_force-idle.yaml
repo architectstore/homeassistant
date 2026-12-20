@@ -1,0 +1,105 @@
+# Master override: zero both AC directions, regardless of schedule or emergency
+# charge. Other SolarFlow automations require this helper to be OFF.
+- id: solarflow_force_idle
+  alias: "SolarFlow – Master force idle"
+  description: >-
+    Stops running SolarFlow controls and sets both batteries' AC input/output
+    limits to zero. Retries offline devices and overrides changed limits while
+    force idle is on. Saved night plans and emergency-charge intent are preserved.
+  mode: single
+  max_exceeded: silent
+
+  trigger:
+    - platform: state
+      entity_id: input_boolean.solarflow_force_idle
+      to: "on"
+      id: enabled
+    - platform: homeassistant
+      event: start
+      id: startup
+    - platform: time_pattern
+      seconds: "/5"
+      id: recheck
+    # Includes reconnection: a returning device may retain a nonzero limit.
+    - platform: state
+      entity_id:
+        - number.solarflow_800_pro_input_limit
+        - number.solarflow_800_pro_output_limit
+        - number.solarflow_800_pro_2_input_limit
+        - number.solarflow_800_pro_2_output_limit
+      id: limit_changed
+
+  condition:
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
+      state: "on"
+
+  action:
+    - variables:
+        controller_ids:
+          - solarflow_day_grid_zero_step_100w
+          - solarflow_night_charge_low_pv_forecast
+          - solarflow_night_charge_plan_notification
+          - solarflow_emergency_charge
+          - battery_health_management
+          - solarflow_grid_breaker_guard
+          - solarflow_grid_sensor_failsafe
+          - solarflow_overnight_discharge_plan
+        # Resolve by stable YAML id, not an alias-derived entity name. Never
+        # enable an automation that the user had already disabled.
+        enabled_controllers: >-
+          {{ states.automation
+             | selectattr('attributes.id', 'defined')
+             | selectattr('attributes.id', 'in', controller_ids)
+             | selectattr('state', 'eq', 'on')
+             | map(attribute='entity_id') | list }}
+        limit_entities:
+          - number.solarflow_800_pro_input_limit
+          - number.solarflow_800_pro_output_limit
+          - number.solarflow_800_pro_2_input_limit
+          - number.solarflow_800_pro_2_output_limit
+        needs_idle: >-
+          {{ trigger.id in ['enabled', 'startup']
+             or limit_entities | select('has_value') | map('states')
+                | map('float', 0) | select('ne', 0) | list | count > 0
+             or states('input_number.solarflow_charge_last') | float(0) != 0
+             or states('input_number.solarflow_discharge_last') | float(0) != 0 }}
+    - condition: template
+      value_template: "{{ needs_idle }}"
+    # Conditions alone do not cancel a run already waiting for a mode ACK.
+    # Stop those runs, then re-enable their triggers; the idle condition keeps
+    # them blocked until release. This also avoids persistent automation disable.
+    - if:
+        - condition: template
+          value_template: "{{ enabled_controllers | count > 0 }}"
+      then:
+        - service: automation.turn_off
+          target:
+            entity_id: "{{ enabled_controllers }}"
+          data:
+            stop_actions: true
+        - service: automation.turn_on
+          target:
+            entity_id: "{{ enabled_controllers }}"
+    # Separate calls: one offline device must not prevent zeroing the others.
+    - repeat:
+        for_each: "{{ limit_entities }}"
+        sequence:
+          - service: number.set_value
+            target:
+              entity_id: "{{ repeat.item }}"
+            data:
+              value: 0
+            continue_on_error: true
+    - service: input_number.set_value
+      target:
+        entity_id:
+          - input_number.solarflow_charge_last
+          - input_number.solarflow_discharge_last
+      data:
+        value: 0
+    - service: input_text.set_value
+      target:
+        entity_id: input_text.solarflow_grid_control_state
+      data:
+        value: "0|0|0|0|0|0|0|0"

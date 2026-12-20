@@ -13,6 +13,10 @@
   mode: restart
 
   trigger:
+    - platform: state
+      entity_id: input_boolean.solarflow_force_idle
+      to: "off"
+      id: startup
     - platform: time
       at: "22:00:00"
       id: decide
@@ -22,6 +26,11 @@
     - platform: homeassistant
       event: start
       id: startup
+
+  condition:
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
+      state: "off"
 
   action:
     - variables:

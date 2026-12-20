@@ -61,6 +61,7 @@
         - input_boolean.solarflow_overnight_plan_ready
         - input_boolean.solarflow_overnight_discharge_planned
         - input_boolean.solarflow_grid_zero_bypass
+        - input_boolean.solarflow_force_idle
       id: plan_update
 
     - platform: time
@@ -81,6 +82,9 @@
     # Manual emergency charge (automation 13) owns the inverters while on
     - condition: state
       entity_id: input_boolean.solarflow_emergency_charge
+      state: "off"
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
       state: "off"
 
   action:
@@ -399,7 +403,10 @@
     - condition: template
       value_template: >-
         {{ (now().hour >= 22 or now().hour < 8)
-           and has_value('sensor.solarflow_night_target_soc') }}
+            and has_value('sensor.solarflow_night_target_soc') }}
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
+      state: "off"
 
   action:
     - variables:

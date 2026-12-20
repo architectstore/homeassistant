@@ -50,6 +50,10 @@
         {{ trigger.id == 'overload'
            or states('sensor.shelly_phase_a_power_smoothed') | float(0) > 4100 }}
 
+    - condition: state
+      entity_id: input_boolean.solarflow_force_idle
+      state: "off"
+
   action:
     - variables:
         target_w: 4100        # W grid import to fall back to (auto 12/13 ceiling)

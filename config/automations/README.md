@@ -194,6 +194,22 @@ are unchanged. Yesterday's snapshot cannot start a new plan at 22:00.
 
 ---
 
+### 10 — Master force idle (highest priority)
+
+`input_boolean.solarflow_force_idle` overrides all SolarFlow controls (11–16
+and 18), including emergency charge and the night-plan notification. Turning
+it on stops running controller actions before independently setting all four
+AC input/output limits to 0 W and resetting command/timing helpers. Every
+other SolarFlow automation requires the toggle to be off. Previously disabled
+automations remain disabled; enabled automations retain their enabled state.
+
+The toggle restores across HA restarts. Changed limits and a 5-second retry
+keep returning devices at zero without requiring grid or SoC data. Turning it
+off resumes the normal controllers and lets an unsaved overnight plan recover;
+saved plans and emergency-charge intent are preserved. Device-managed DC solar
+charging is not disabled by the AC limits, and offline devices can only be
+stopped once communication returns. This override does not disable EV control.
+
 ### 12 — Low-tariff night charge (active)
 
 **Purpose**: decide at 22:00, using the next day's PV and temperature forecasts,

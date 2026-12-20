@@ -40,10 +40,18 @@ Summary of the active pieces:
 
 | File | Status | Purpose |
 |---|---|---|
+| `10_solarflow_force-idle.yaml` | Active | Master idle override: `input_boolean.solarflow_force_idle` blocks all other SolarFlow controls and zeros both batteries' AC input/output limits. |
 | `11_solarflow_day-grid-zero.yaml` | Active | Core grid-zero controller. Runs 07:00–00:00 and continues overnight until 07:00 when the 22:00 plan selects high-PV discharge; overnight discharge stops per battery at 40% SoC. |
 | `12_solarflow_night-charge-weather.yaml` | Active | At 22:00, decides from the next-day forecast whether to charge during the low tariff. If selected, it charges batteries below the forecast-based target until 08:00, and auto 11 does not discharge that night. |
 | `14_solaflow_health.yaml` | Active | Sets the SoC charge cap (90 %, or 100 % once every 15 days). |
 | `15_solarflow_grid-breaker-guard.yaml` | Active | Sheds SolarFlow AC charge within ~3 s when raw import > 4400 W (back to 4100 W; to 0 above 4600 W). Never touches the EV. |
+
+**Master battery idle:** turn on `input_boolean.solarflow_force_idle` to stop
+AC charging and discharging on both batteries, even during emergency charging.
+It restores across HA restarts and retries returning/offline devices. Turn it
+off to resume normal control, subject to the existing schedules and toggles.
+This is an AC-control override, not a device power-off; device-managed DC solar
+charging may continue.
 
 ## EV Charging
 

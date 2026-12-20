@@ -49,6 +49,7 @@ def values(raw, smoothed, in1, in2):
         "sensor.shelly_phase_a_power_smoothed": str(smoothed),
         "number.solarflow_800_pro_input_limit": str(in1),
         "number.solarflow_800_pro_2_input_limit": str(in2),
+        "input_boolean.solarflow_force_idle": "off",
     }
 
 
@@ -56,7 +57,9 @@ class BreakerGuardTests(unittest.TestCase):
     def guard(self, raw, smoothed, in1, in2, trigger="overload"):
         env = Env(values(raw, smoothed, in1, in2))
         v = {"trigger": SimpleNamespace(id=trigger)}
-        allowed = all(env.render(c["value_template"], v) for c in GUARD["condition"])
+        allowed = all(env.values.get(c["entity_id"]) == c["state"]
+                      if c["condition"] == "state" else env.render(c["value_template"], v)
+                      for c in GUARD["condition"])
         if not allowed:
             return None
         for name, template in GUARD["action"][0]["variables"].items():

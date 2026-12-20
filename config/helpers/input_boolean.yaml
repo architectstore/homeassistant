@@ -1,3 +1,8 @@
+# No initial value: restore the master idle override across HA restarts.
+solarflow_force_idle:
+  name: "SolarFlow force idle"
+  icon: mdi:battery-off-outline
+
 solarflow_night_charge_planned:
   name: "12 SolarFlow night charge planned"
   icon: mdi:calendar-night
