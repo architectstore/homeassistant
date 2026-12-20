@@ -217,7 +217,7 @@ whether to fill each battery during the low tariff (22:00–08:00) to a
 forecast-based target so the high-tariff day is served by the batteries.
 
 **Shared signals** (`templates/15_solarflow_plan.yaml`):
-- `sensor.solarflow_night_target_soc` = floor + (daily consumption − 60 % of the
+- `sensor.solarflow_night_target_soc` = floor + (daily consumption − 80 % of the
   planning PV) / 11.52 kWh, clamped to floor..`soc_charge_max`.
 - `sensor.solarflow_planning_pv_forecast` reads the dated
   `sensor.open_meteo_pv_forecast_22h_snapshot`. It requires today's forecast date
@@ -225,11 +225,11 @@ forecast-based target so the high-tariff day is served by the batteries.
   validates source freshness before capture; the frozen snapshot does not
   expire six hours into the night. No Forecast.Solar fallback is used.
 - **Actual forecast value**: use the Open-Meteo snapshot's kWh directly;
-  the old below-5 / 5–7 kWh replacement bands have been removed. The existing
-  60 % usable-PV factor and SoC clamps remain. Missing or wrongly dated snapshots
+  the old below-5 / 5–7 kWh replacement bands have been removed. Planning counts
+  80 % of predicted PV, with SoC clamps unchanged. Missing or wrongly dated snapshots
   still prevent new charging decisions. Example: with 6 kWh consumption,
   a 4.3 kWh snapshot, and a 25 % discharge floor, the target is
-  `25 + (6 − 0.6 × 4.3) / 11.52 × 100 ≈ 55 %`.
+  `25 + (6 − 0.8 × 4.3) / 11.52 × 100 ≈ 47 %`.
 - `binary_sensor.solarflow_low_pv_day` = target > floor + 10 %.
 - `sensor.solarflow_planned_high_tariff_consumption` selects the maximum
   forecast temperature for the same planning day: ≥18 °C = 6 kWh, 16–<18 °C =

@@ -83,7 +83,7 @@ class OpenMeteoPlanningTests(unittest.TestCase):
                 self.setup_scenario(now, "2026-12-20")
                 self.assertTrue(self.render(PV["availability"]))
                 self.assertEqual(self.render(PV["state"]), 4.3)
-                self.assertEqual(self.render(TARGET["state"]), 55)
+                self.assertEqual(self.render(TARGET["state"]), 47)
 
     def test_old_snapshot_is_rejected_before_new_capture_at_22h(self):
         self.setup_scenario(datetime(2026, 12, 20, 22), "2026-12-20")
@@ -97,8 +97,8 @@ class OpenMeteoPlanningTests(unittest.TestCase):
         self.assertFalse(self.render(TARGET["availability"]))
 
     def test_actual_snapshot_value_is_used_without_bands_and_soc_limits_remain(self):
-        for pv, target in (("0", 77), ("4.3", 55), ("5", 51), ("6", 46),
-                           ("7", 41), ("8", 35), ("30", 25)):
+        for pv, target in (("0", 77), ("4.3", 47), ("5", 42), ("6", 35),
+                           ("7", 28), ("8", 25), ("30", 25)):
             with self.subTest(pv=pv):
                 self.setup_scenario(datetime(2026, 12, 19, 22, 1), "2026-12-20", pv)
                 self.assertEqual(self.render(TARGET["state"]), target)
@@ -112,8 +112,21 @@ class OpenMeteoPlanningTests(unittest.TestCase):
         variables = next(a["variables"] for a in night["action"] if "variables" in a)
         self.assertTrue(self.render(variables["want_1"], owner=True,
                                    decision_pending=True, planned=False, low_pv_day=True,
-                                   target_ok=True, avail_1=True, soc_1=40,
+                                    target_ok=True, avail_1=True, soc_1=35,
                                    target_soc=self.render(TARGET["state"]), start_hysteresis=8))
+
+    def test_alert_scenario_counts_eighty_percent_of_pv(self):
+        self.setup_scenario(datetime(2026, 12, 20, 22, 1), "2026-12-21", "8.2")
+        self.values["sensor.solarflow_planned_high_tariff_consumption"] = "15"
+        self.values["input_number.solarflow_soc_charge_max"] = "100"
+        target = self.render(TARGET["state"])
+        self.assertEqual(target, 98)
+        night = yaml.safe_load((CONFIG / "automations/12_solarflow_night-charge-weather.yaml").read_text())[1]
+        variables = night["action"][0]["variables"]
+        self.assertEqual(self.render(variables["estimated_charge_kwh"], target_soc=target,
+                                     soc_1=75, soc_2=68, avail_1=True, avail_2=True), 3.05)
+        self.values["input_number.solarflow_soc_charge_max"] = "90"
+        self.assertEqual(self.render(TARGET["state"]), 90)
 
     def test_night_charge_rejects_old_snapshot_or_target_at_22h(self):
         self.setup_scenario(datetime(2026, 12, 19, 22), "2026-12-20")

@@ -147,7 +147,7 @@ connectivity and problem binary sensors are derived from the status sensor in
   at 22:00:30, with the forecast date and capture time in its attributes.
   This snapshot now feeds battery charge targets, evening PV holds and
   overnight-discharge planning. Its actual kWh value is used without the old
-  1/2 kWh replacement bands; the 60% usable-PV factor and SoC limits remain.
+  1/2 kWh replacement bands; planning counts 80% of predicted PV, with SoC limits unchanged.
   Forecast.Solar sensors remain for comparison. Compare the model against
   `sensor.pv_energy_daily` to calibrate its initial 0.82 performance factor.
 
