@@ -233,7 +233,7 @@ forecast-based target so the high-tariff day is served by the batteries.
 - `binary_sensor.solarflow_low_pv_day` = target > floor + 10 %.
 - `sensor.solarflow_planned_high_tariff_consumption` selects the maximum
   forecast temperature for the same planning day: ≥18 °C = 6 kWh, 16–<18 °C =
-  10 kWh, 14–<16 °C = 12 kWh, 13–<14 °C = 15 kWh, and <13 °C = 17 kWh. It uses tomorrow's forecast
+  10 kWh, 14–<16 °C = 13 kWh, 13–<14 °C = 15 kWh, and <13 °C = 17 kWh. It uses tomorrow's forecast
   from 22:00–23:59 and today's from 00:00–21:59, keeping the planning day
   aligned across midnight.
 - `input_number.solarflow_daily_consumption_kwh` remains the manual fallback

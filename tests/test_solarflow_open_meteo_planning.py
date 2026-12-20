@@ -60,7 +60,7 @@ class OpenMeteoPlanningTests(unittest.TestCase):
         for hour, weather_entity in ((22, "sensor.tomorrow_weather_forecast"),
                                      (7, "sensor.today_weather_forecast")):
             for temperature, expected in ((18, 6), (20, 6), (17.99, 10), (16, 10),
-                                          (15.99, 12), (14, 12), (13.99, 15),
+                                          (15.99, 13), (14, 13), (13.99, 15),
                                           (13, 15), (12.99, 17), (0, 17)):
                 with self.subTest(hour=hour, temperature=temperature):
                     self.setup_scenario(datetime(2026, 12, 20, hour), "2026-12-20")
