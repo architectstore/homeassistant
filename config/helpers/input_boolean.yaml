@@ -14,6 +14,13 @@ solarflow_grid_zero_bypass:
   name: "SolarFlow grid-zero overnight bypass"
   icon: mdi:transmission-tower
 
+# Enable only after confirming output_home_power is actual positive AC output
+# and updates promptly. Charge regulation always uses the command fallback.
+solarflow_use_ac_power_feedback:
+  name: "SolarFlow use measured AC discharge feedback"
+  icon: mdi:gauge
+  initial: false
+
 gate_sentinel:
   name: "Gate Sentinel"
   icon: mdi:shield-home

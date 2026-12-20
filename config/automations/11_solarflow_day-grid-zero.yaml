@@ -36,12 +36,13 @@
   description: >
     Keeps Shelly Phase A near 0W with ONE signed battery-power value
     (+ = discharge, - = AC charge from solar export). Each run moves the
-    previous command by gain * error (damped integrator) using the RAW Shelly
-    reading, and only after the previous command has had time to take effect
-    (settle gate). Direction changes always pass through 0 for one cycle, and
-    export seen while discharging only reduces the discharge - it never starts
-    a charge. Per-battery SoC floors are applied independently; a floored
-    battery's share is picked up by the other one.
+    previous command by gain * error using the RAW Shelly reading. Large
+    adverse errors reduce existing power quickly; increases remain damped and
+    paced by fresh feedback or a settling timeout. Reversals happen only at
+    confirmed zero power (two agreeing post-zero grid readings), so overshoot
+    can never flip the direction; the mode switch and new power are applied in
+    one run after the inverter acknowledges the mode. Stricter thresholds apply
+    only right after a flip. Per-battery SoC floors remain independent.
   # single + silent: never interrupt between the mode/limit/helper writes
   mode: single
   max_exceeded: silent
@@ -131,7 +132,30 @@
         deadband: 40          # W of |error| ignored (grid in -20..+60 W = no action)
         gain: 0.8             # <1 keeps the loop stable despite sensor+inverter lag
         max_step: 800         # W max command change per cycle
-        settle_s: 4           # s the last command gets to take effect before re-acting
+        large_error_w: 800
+        large_step: 1600      # W only for large, settled corrections
+        large_gain: 0.9
+        fast_reduce_w: 150    # W adverse error: reduce, never reverse immediately
+        fast_followup_gain: 0.5 # gain for a repeat reduction while the last one is still landing
+        min_command_s: 2      # s minimum between normal commands / fast reductions
+        settle_s: 4           # s fallback when actual AC feedback is not usable
+        telemetry_max_age_s: 5
+        feedback_tolerance_w: 100
+        # Reversal (charge <-> discharge). Overshoot can never cause one: the
+        # opposite demand is only counted once the batteries are confirmed at
+        # 0 W, when the grid reading is pure house load minus PV.
+        zero_min_s: 2         # s after the zero command before the grid is trusted
+        zero_stable_w: 100    # W two post-zero readings must agree within (inverter has stopped)
+        reversal_threshold_w: 150
+        reversal_hold_s: 2    # s the agreeing post-zero demand must last (rejects <~6 s dips)
+        reversal_max_gap_s: 4 # reset sustained demand after missing observations
+        # Anti-chatter only after a recent flip instead of a fixed dwell
+        recent_flip_s: 30
+        recent_reversal_threshold_w: 300
+        recent_reversal_hold_s: 4
+        mode_min_dwell_s: 5   # s minimum between mode changes on one inverter
+        mode_retry_s: 20      # s before retrying a mode command that was not acknowledged
+        mode_ack_timeout_s: 5 # s to wait for the inverter to report the new mode
         min_power: 50         # W below this a command is pointless -> 0
         min_delta: 30         # W minimum change worth writing
         max_discharge: 1600
@@ -147,12 +171,14 @@
         # (no discharge, no charge) and the other device takes the full share.
         avail_1: >-
           {{ has_value('sensor.solarflow_800_pro_electric_level')
-             and has_value('number.solarflow_800_pro_output_limit')
-             and has_value('number.solarflow_800_pro_input_limit') }}
+              and has_value('number.solarflow_800_pro_output_limit')
+              and has_value('number.solarflow_800_pro_input_limit')
+              and states('select.solarflow_800_pro_ac_mode') in ['input', 'output'] }}
         avail_2: >-
           {{ has_value('sensor.solarflow_800_pro_2_electric_level')
              and has_value('number.solarflow_800_pro_2_output_limit')
-             and has_value('number.solarflow_800_pro_2_input_limit') }}
+              and has_value('number.solarflow_800_pro_2_input_limit')
+              and states('select.solarflow_800_pro_2_ac_mode') in ['input', 'output'] }}
         soc_1: "{{ states('sensor.solarflow_800_pro_electric_level') | float(0) }}"
         soc_2: "{{ states('sensor.solarflow_800_pro_2_electric_level') | float(0) }}"
         last_dis: "{{ states('input_number.solarflow_discharge_last') | float(0) | int }}"
@@ -163,6 +189,31 @@
         out2_now: "{{ states('number.solarflow_800_pro_2_output_limit') | float(0) | int }}"
         in1_now: "{{ states('number.solarflow_800_pro_input_limit') | float(0) | int }}"
         in2_now: "{{ states('number.solarflow_800_pro_2_input_limit') | float(0) | int }}"
+        mode_1: "{{ states('select.solarflow_800_pro_ac_mode') }}"
+        mode_2: "{{ states('select.solarflow_800_pro_2_ac_mode') }}"
+        # A delimited string avoids HA interpreting JSON as a service-data dict.
+        # Fields: at|dir|since|mode_at|seen|reduce_at|pgrid|mfail (older
+        # 4/5-field values are accepted; missing fields default to 0).
+        controller_state: >-
+          {% set f = states('input_text.solarflow_grid_control_state').split('|') %}
+          {% set n = f | count %}
+          {{ dict(at=f[0] | float(0), dir=f[1] | int(0), since=f[2] | float(0),
+                  mode_at=f[3] | float(0),
+                  seen=(f[4] if n > 4 else f[2]) | float(0),
+                  reduce_at=(f[5] if n > 5 else 0) | float(0),
+                  pgrid=(f[6] if n > 6 else 0) | float(0),
+                  mfail=(f[7] if n > 7 else 0) | int(0))
+             if n >= 4 else {} }}
+        clock: "{{ as_timestamp(now()) }}"
+        # Include external owners' helper writes, but also record EVERY grid
+        # controller write (including mismatch repairs and mode-only commands).
+        command_at: >-
+          {{ [controller_state.get('at', 0) | float(0),
+              as_timestamp(states.input_number.solarflow_discharge_last.last_changed),
+              as_timestamp(states.input_number.solarflow_charge_last.last_changed)] | max }}
+        cmd_age_s: "{{ [clock - command_at, 0] | max }}"
+        grid_report_at: "{{ as_timestamp(states.sensor.shelly_phase_a_power.last_reported) }}"
+        grid_fresh: "{{ grid_report_at > command_at and 0 <= clock - grid_report_at <= telemetry_max_age_s }}"
 
         # ---------------- policy ----------------
         soc_discharge_min: "{{ states('input_number.solarflow_soc_discharge_min') | float(25) | int }}"
@@ -204,22 +255,120 @@
              and is_state('input_boolean.ev_charge_enable', 'on')
              and is_state('switch.ev_charger', 'off') }}
         raw_surplus: "{{ last_ch - grid }}"
+        # Below the reserve the battery absorbs the surplus (nothing exported
+        # for free); above it, the battery steps aside so the EV can start.
         charge_cap: >-
           {{ (raw_surplus - ev_reserve_w) | int
              if (ev_ready_to_start and raw_surplus > ev_reserve_w) else max_charge }}
         ch_limit: "{{ ([charge_cap, max_charge, per_device_max_charge * ch_n] | min) if (sun_ok and ch_n > 0) else 0 }}"
 
-        # ---------------- control law ----------------
+        # ---------------- optional actual AC discharge feedback ----------------
+        # output_pack_power is DC battery power: NEVER use it as AC grid feedback.
+        # No per-device measured AC input is identified here, so charging uses
+        # the command-based fallback. Unknown/stale telemetry cannot mean zero.
+        feedback_enabled: "{{ is_state('input_boolean.solarflow_use_ac_power_feedback', 'on') }}"
+        ac_feedback_valid: >-
+          {% set ns = namespace(ok=true, count=0) %}
+          {% for device, available, mode in [('solarflow_800_pro', avail_1, mode_1),
+                                            ('solarflow_800_pro_2', avail_2, mode_2)] %}
+            {% if available %}
+              {% set ns.count = ns.count + 1 %}
+              {% set entity = 'sensor.' ~ device ~ '_output_home_power' %}
+              {% if mode != 'output' or not has_value(entity) %}
+                {% set ns.ok = false %}
+              {% else %}
+                {% set reported = as_timestamp(states[entity].last_reported) %}
+                {% if reported <= command_at or not (0 <= clock - reported <= telemetry_max_age_s)
+                      or (reported - grid_report_at) | abs > 2
+                      or states(entity) | float(-1) < 0
+                      or states(entity) | float(0) > per_device_max + feedback_tolerance_w %}
+                  {% set ns.ok = false %}
+                {% endif %}
+              {% endif %}
+            {% endif %}
+          {% endfor %}
+          {{ feedback_enabled and ns.ok and ns.count > 0 and last_ch == 0
+             and in1_now == 0 and in2_now == 0 }}
+        actual_discharge: >-
+          {{ (states('sensor.solarflow_800_pro_output_home_power') | float(0) if avail_1 else 0)
+             + (states('sensor.solarflow_800_pro_2_output_home_power') | float(0) if avail_2 else 0) }}
+        feedback_ready: "{{ ac_feedback_valid and (actual_discharge - last_dis) | abs <= feedback_tolerance_w }}"
+        settled: "{{ cmd_age_s >= settle_s or (cmd_age_s >= min_command_s and grid_fresh and feedback_ready) }}"
+
+        # ---------------- asymmetric, anti-windup control law ----------------
+        # All online limits must acknowledge zero, the zero command must be at
+        # least zero_min_s old, and (with AC feedback) the measured output must
+        # be ~0. Without feedback, "the inverter has stopped" is proven below by
+        # two fresh grid readings that agree (a ramping inverter moves the grid).
+        zero_confirmed: >-
+          {{ p_last == 0
+             and (not avail_1 or (in1_now == 0 and out1_now == 0))
+             and (not avail_2 or (in2_now == 0 and out2_now == 0))
+             and grid_fresh and cmd_age_s >= zero_min_s
+             and (not ac_feedback_valid or actual_discharge <= min_power) }}
         error: "{{ grid - target_import }}"
         in_deadband: "{{ error | abs < deadband }}"
+        fast_reduce: "{{ (p_last > 0 and error < -fast_reduce_w) or (p_last < 0 and error > fast_reduce_w) }}"
+        # A repeat reduction while the previous one is still landing would see
+        # the not-yet-applied part again (inverter lag) and over-reduce. Use
+        # half the error then, unless measured AC output makes p_base exact.
+        fast_followup: >-
+          {{ fast_reduce and not ac_feedback_valid
+             and clock - (controller_state.get('reduce_at', 0) | float(0)) < settle_s }}
+        fast_gain: "{{ fast_followup_gain if fast_followup else 1 }}"
+        p_base: "{{ actual_discharge if ac_feedback_valid and (settled or fast_reduce) else p_last }}"
+        # At confirmed zero the grid reading is exact demand: a reversal may
+        # use the large step too (still gain-damped and capacity-capped).
+        step_limit: "{{ large_step if (settled or zero_confirmed) and error | abs >= large_error_w else max_step }}"
+        correction_gain: "{{ large_gain if error | abs >= large_error_w else gain }}"
         p_raw: >-
           {% if in_deadband %}{{ p_last }}
-          {% else %}{{ p_last + ([[gain * error, -max_step] | max, max_step] | min) }}
+          {% elif fast_reduce and p_last > 0 %}{{ [[p_base + fast_gain * error, 0] | max, p_last] | min }}
+          {% elif fast_reduce and p_last < 0 %}{{ [[p_last + fast_gain * error, p_last] | max, 0] | min }}
+          {% else %}{{ p_base + ([[correction_gain * error, -step_limit] | max, step_limit] | min) }}
           {% endif %}
         p_clamped: "{{ [[p_raw, -ch_limit] | max, dis_limit] | min }}"
+        requested_direction: "{{ 1 if p_clamped >= min_power else -1 if p_clamped <= -min_power else 0 }}"
+        requested_mode: "{{ 'input' if requested_direction < 0 else 'output' }}"
+        switch_1: "{{ avail_1 and requested_direction != 0 and (not full_1 if requested_direction < 0 else not floor_1) and mode_1 != requested_mode }}"
+        switch_2: "{{ avail_2 and requested_direction != 0 and (not full_2 if requested_direction < 0 else not floor_2) and mode_2 != requested_mode }}"
+        switch_needed: "{{ switch_1 or switch_2 }}"
+        # Anti-chatter: right after a flip, ask for more and longer demand.
+        last_flip_at: >-
+          {{ [as_timestamp(states.select.solarflow_800_pro_ac_mode.last_changed),
+              as_timestamp(states.select.solarflow_800_pro_2_ac_mode.last_changed),
+              controller_state.get('mode_at', 0) | float(0)] | max }}
+        recent_flip: "{{ clock - last_flip_at < recent_flip_s }}"
+        eff_threshold_w: "{{ recent_reversal_threshold_w if recent_flip else reversal_threshold_w }}"
+        eff_hold_s: "{{ recent_reversal_hold_s if recent_flip else reversal_hold_s }}"
+        # Opposite demand only counts while the batteries are confirmed at zero,
+        # so it is real load/PV and never an overshoot of our own command.
+        pending_direction: >-
+          {{ requested_direction
+             if switch_needed and zero_confirmed and error | abs >= eff_threshold_w else 0 }}
+        pending_continues: >-
+          {{ pending_direction != 0 and pending_direction == controller_state.get('dir', 0)
+             and trigger.id in ['grid_update', 'heartbeat']
+             and 0 <= clock - (controller_state.get('seen', 0) | float(0)) <= reversal_max_gap_s
+             and (grid - (controller_state.get('pgrid', 0) | float(0))) | abs <= zero_stable_w }}
+        pending_since: >-
+          {{ (controller_state.get('since', clock) | float(clock)) if pending_continues
+             else clock if pending_direction != 0 else 0 }}
+        pending_grid: >-
+          {{ (controller_state.get('pgrid', 0) | float(0)) if pending_continues
+             else grid if pending_direction != 0 else 0 }}
+        mode_gap_ready: >-
+          {{ (not switch_1 or clock - as_timestamp(states.select.solarflow_800_pro_ac_mode.last_changed) >= mode_min_dwell_s)
+             and (not switch_2 or clock - as_timestamp(states.select.solarflow_800_pro_2_ac_mode.last_changed) >= mode_min_dwell_s)
+             and clock - (controller_state.get('mode_at', 0) | float(0))
+                 >= (mode_retry_s if controller_state.get('mfail', 0) == 1 else mode_min_dwell_s) }}
+        reversal_ready: >-
+          {{ pending_direction != 0 and pending_continues
+             and clock - pending_since >= eff_hold_s and mode_gap_ready }}
         p_target: >-
           {% set p = ((p_clamped / 10) | round(0) | int) * 10 %}
-          {% if (p_last > 0 and p < 0) or (p_last < 0 and p > 0) %}0
+          {% if switch_needed and not reversal_ready %}0
+          {% elif (p_last > 0 and p < 0) or (p_last < 0 and p > 0) %}0
           {% elif not in_deadband and p != p_last and p | abs < min_power %}0
           {% else %}{{ p }}
           {% endif %}
@@ -234,27 +383,59 @@
         want_mode: "{{ 'input' if p_target < 0 else 'output' }}"
 
         # ---------------- decide whether to act ----------------
-        # NB: compute in ONE template - a variable holding a datetime would be
-        # re-stored as a string and break the subtraction.
-        cmd_age_s: >-
-          {{ as_timestamp(now())
-             - ([as_timestamp(states.input_number.solarflow_discharge_last.last_changed),
-                 as_timestamp(states.input_number.solarflow_charge_last.last_changed)] | max) }}
-        settled: "{{ cmd_age_s | float(999) >= settle_s }}"
         floor_cutoff_pending: "{{ (floor_1 and out1_now > 0) or (floor_2 and out2_now > 0) }}"
-        # Cancel inherited night charging immediately, even in the settle gate
-        # or when helpers were reset on restart but device limits stayed set.
-        charge_cutoff_pending: "{{ grid_zero_bypass and ch_limit == 0 and (last_ch > 0 or in1_now > 0 or in2_now > 0) }}"
+        # Full/offline batteries and forbidden charging stop immediately,
+        # including inherited night charging and device limits left on restart.
+        charge_cutoff_pending: >-
+          {{ (full_1 and in1_now > 0) or (full_2 and in2_now > 0)
+             or (ch_limit == 0 and (last_ch > 0 or in1_now > 0 or in2_now > 0)) }}
         changed: >-
           {{ p_target != p_last
              and ((p_target - p_last) | abs >= min_delta or p_target == 0 or p_last == 0) }}
-        # device limits drifted from what we commanded (also repairs leftovers)
-        mismatch: >-
-          {{ (has_value('number.solarflow_800_pro_output_limit') and (out1_now - d1) | abs > 30)
-             or (has_value('number.solarflow_800_pro_2_output_limit') and (out2_now - d2) | abs > 30)
-             or (has_value('number.solarflow_800_pro_input_limit') and (in1_now - c1) | abs > 30)
-             or (has_value('number.solarflow_800_pro_2_input_limit') and (in2_now - c2) | abs > 30) }}
-        act: "{{ (settled or floor_cutoff_pending or charge_cutoff_pending) and (changed or mismatch or charge_cutoff_pending) }}"
+        limits_to_write: >-
+          {% set ns = namespace(items=[]) %}
+          {% for entity, current, value in [
+            ('number.solarflow_800_pro_output_limit', out1_now, d1),
+            ('number.solarflow_800_pro_2_output_limit', out2_now, d2),
+            ('number.solarflow_800_pro_input_limit', in1_now, c1),
+            ('number.solarflow_800_pro_2_input_limit', in2_now, c2)] %}
+            {% if has_value(entity) and ((current - value) | abs >= min_delta
+                                        or (value == 0 and current != 0)
+                                        or (current == 0 and value != 0)) %}
+              {% set ns.items = ns.items + [{'entity': entity, 'value': value}] %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.items }}
+        mismatch: "{{ limits_to_write | count > 0 }}"
+        mode_entities: >-
+          {{ (['select.solarflow_800_pro_ac_mode'] if (d1 + c1 > 0 and mode_1 != want_mode) else [])
+             + (['select.solarflow_800_pro_2_ac_mode'] if (d2 + c2 > 0 and mode_2 != want_mode) else []) }}
+        act: >-
+          {{ (floor_cutoff_pending or charge_cutoff_pending
+              or (grid_fresh and cmd_age_s >= min_command_s and (settled or fast_reduce or reversal_ready)))
+             and (changed or mismatch or charge_cutoff_pending or mode_entities | count > 0) }}
+        # Same-direction reduction (incl. to 0): remembered so a follow-up
+        # reduction inside settle_s is damped.
+        is_reduction: "{{ p_target * p_last >= 0 and p_target | abs < p_last | abs }}"
+        state_tail: >-
+          {{ (clock if is_reduction else controller_state.get('reduce_at', 0)) }}|{{ pending_grid }}
+
+    # Track sustained opposite demand even while idle / waiting for dwell.
+    # This write deliberately preserves the last actual command timestamp.
+    - if:
+        - condition: template
+          value_template: >-
+            {{ pending_direction != controller_state.get('dir', 0)
+               or pending_since != controller_state.get('since', 0)
+               or pending_grid != controller_state.get('pgrid', 0)
+               or (pending_direction != 0 and clock - (controller_state.get('seen', 0) | float(0)) >= 1) }}
+      then:
+        - service: input_text.set_value
+          target:
+            entity_id: input_text.solarflow_grid_control_state
+          data:
+            value: >-
+              {{ controller_state.get('at', 0) }}|{{ pending_direction }}|{{ pending_since }}|{{ controller_state.get('mode_at', 0) }}|{{ clock }}|{{ controller_state.get('reduce_at', 0) }}|{{ pending_grid }}|{{ controller_state.get('mfail', 0) }}
 
     # With neither night plan nor bypass selected, stop any discharge at midnight and
     # leave the batteries idle until the 07:00 day-control start.
@@ -284,52 +465,98 @@
                   - input_number.solarflow_charge_last
               data:
                 value: 0
+            - service: input_text.set_value
+              target:
+                entity_id: input_text.solarflow_grid_control_state
+              data:
+                value: >-
+                  {{ as_timestamp(now()) }}|0|0|{{ controller_state.get('mode_at', 0) }}|{{ clock }}|{{ clock }}|0|{{ controller_state.get('mfail', 0) }}
             - stop: "No overnight plan; idle until 07:00"
 
     - condition: template
       value_template: "{{ act }}"
 
-    # AC mode only when the direction actually needs it (never while idle)
+    # Ownership may have changed while service calls / triggers were running.
+    - condition: state
+      entity_id: input_boolean.solarflow_emergency_charge
+      state: "off"
+    - condition: template
+      value_template: >-
+        {{ is_state('input_boolean.solarflow_grid_zero_bypass', 'on')
+           or not is_state('input_boolean.solarflow_night_charge_planned', 'on') }}
+
+    # Mode switch at confirmed zero power, then wait (same run) until every
+    # switched inverter REPORTS the new mode before any positive limit is
+    # written. No acknowledgement -> no power; retried after mode_retry_s.
+    # Each inverter is switched independently; never rewrite an unchanged mode.
     - if:
         - condition: template
-          value_template: >-
-            {{ p_target != 0 and
-               (states('select.solarflow_800_pro_ac_mode') != want_mode
-                or states('select.solarflow_800_pro_2_ac_mode') != want_mode) }}
+          value_template: "{{ mode_entities | count > 0 }}"
       then:
-        - service: select.select_option
-          target:
-            entity_id:
-              - select.solarflow_800_pro_ac_mode
-              - select.solarflow_800_pro_2_ac_mode
-          data:
-            option: "{{ want_mode }}"
-          continue_on_error: true
+        # Re-read zero acknowledgements immediately before requesting modes.
+        - condition: template
+          value_template: >-
+            {{ (not avail_1 or
+                 (states('number.solarflow_800_pro_input_limit') | float(-1) == 0
+                  and states('number.solarflow_800_pro_output_limit') | float(-1) == 0))
+               and (not avail_2 or
+                 (states('number.solarflow_800_pro_2_input_limit') | float(-1) == 0
+                  and states('number.solarflow_800_pro_2_output_limit') | float(-1) == 0)) }}
+        - repeat:
+            for_each: "{{ mode_entities }}"
+            sequence:
+              - service: select.select_option
+                target:
+                  entity_id: "{{ repeat.item }}"
+                data:
+                  option: "{{ want_mode }}"
+                continue_on_error: true
+        - wait_template: >-
+            {{ ('select.solarflow_800_pro_ac_mode' not in mode_entities
+                or is_state('select.solarflow_800_pro_ac_mode', want_mode))
+               and ('select.solarflow_800_pro_2_ac_mode' not in mode_entities
+                or is_state('select.solarflow_800_pro_2_ac_mode', want_mode)) }}
+          timeout: "{{ mode_ack_timeout_s }}"
+          continue_on_timeout: true
+        - if:
+            - condition: template
+              value_template: "{{ not wait.completed }}"
+          then:
+            - service: input_text.set_value
+              target:
+                entity_id: input_text.solarflow_grid_control_state
+              data:
+                value: >-
+                  {{ as_timestamp(now()) }}|0|0|{{ as_timestamp(now()) }}|{{ clock }}|{{ controller_state.get('reduce_at', 0) }}|0|1
+            - stop: "Mode change not acknowledged; staying at 0 W"
 
-    - service: number.set_value
-      target:
-        entity_id: number.solarflow_800_pro_output_limit
-      data:
-        value: "{{ d1 }}"
-      continue_on_error: true
-    - service: number.set_value
-      target:
-        entity_id: number.solarflow_800_pro_2_output_limit
-      data:
-        value: "{{ d2 }}"
-      continue_on_error: true
-    - service: number.set_value
-      target:
-        entity_id: number.solarflow_800_pro_input_limit
-      data:
-        value: "{{ c1 }}"
-      continue_on_error: true
-    - service: number.set_value
-      target:
-        entity_id: number.solarflow_800_pro_2_input_limit
-      data:
-        value: "{{ c2 }}"
-      continue_on_error: true
+    # Only meaningful or zero-cutoff changes go to the devices. Zero the
+    # inactive direction first (the list is output-first for charging, and
+    # input-first for discharging), then write positive limits.
+    - repeat:
+        for_each: "{{ (limits_to_write | selectattr('value', 'eq', 0) | list) + (limits_to_write | rejectattr('value', 'eq', 0) | list) }}"
+        sequence:
+          - service: number.set_value
+            target:
+              entity_id: "{{ repeat.item.entity }}"
+            data:
+              value: "{{ repeat.item.value }}"
+            continue_on_error: true
+
+    - if:
+        - condition: template
+          value_template: "{{ limits_to_write | count > 0 or mode_entities | count > 0 }}"
+      then:
+        - service: input_text.set_value
+          target:
+            entity_id: input_text.solarflow_grid_control_state
+          data:
+            # After a successful mode switch the reversal is done: clear the
+            # pending demand and record the switch time / success.
+            value: >-
+              {% if mode_entities | count > 0 %}{{ as_timestamp(now()) }}|0|0|{{ as_timestamp(now()) }}|{{ clock }}|{{ state_tail }}|0
+              {%- else %}{{ as_timestamp(now()) }}|{{ pending_direction }}|{{ pending_since }}|{{ controller_state.get('mode_at', 0) }}|{{ clock }}|{{ state_tail }}|{{ controller_state.get('mfail', 0) }}
+              {%- endif %}
 
     - service: input_number.set_value
       target:
@@ -350,3 +577,6 @@
           GRIDZERO grid={{ grid }}W err={{ error | round(0) }} p {{ p_last }}->{{ p_target }}W
           (dis b1={{ d1 }} b2={{ d2 }}, ch b1={{ c1 }} b2={{ c2 }}) soc={{ soc_1 }}/{{ soc_2 }}%
           ch_limit={{ ch_limit }} settled={{ settled }} mismatch={{ mismatch }} trigger={{ trigger.id }}
+          fast_reduce={{ fast_reduce }} ac_feedback={{ ac_feedback_valid }}
+          reversal={{ pending_direction }} reversal_ready={{ reversal_ready }}
+          zero_confirmed={{ zero_confirmed }} recent_flip={{ recent_flip }} fast_followup={{ fast_followup }}

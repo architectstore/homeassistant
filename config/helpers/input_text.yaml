@@ -7,3 +7,8 @@
     name: Zendure last deep discharge date
     max: 20
     icon: mdi:calendar-arrow-down
+
+  solarflow_grid_control_state:
+    name: SolarFlow grid controller timing state
+    max: 255
+    icon: mdi:timer-outline

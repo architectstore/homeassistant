@@ -39,10 +39,11 @@
       id: periodic
 
     # Fast back-off when the grid gets close to the contract limit
+    # Raw reading (the 10 s smoothed average lags a load spike by ~5-10 s)
     - platform: numeric_state
-      entity_id: sensor.shelly_phase_a_power_smoothed
+      entity_id: sensor.shelly_phase_a_power
       above: 4100
-      for: "00:00:05"
+      for: "00:00:03"
       id: overload
 
     - platform: state
@@ -171,9 +172,13 @@
         # ---------------- power ----------------
         last_charge: "{{ states('input_number.solarflow_charge_last') | float(0) | int }}"
         last_discharge: "{{ states('input_number.solarflow_discharge_last') | float(0) | int }}"
-        grid: "{{ states('sensor.shelly_phase_a_power_smoothed') | float(0) }}"
+        # Conservative: the higher of raw and smoothed. The smoothed value
+        # alone under-reads a fresh load spike and would over-grant headroom.
+        grid: >-
+          {{ [states('sensor.shelly_phase_a_power') | float(0),
+              states('sensor.shelly_phase_a_power_smoothed') | float(0)] | max }}
         # Unknown/unavailable grid must NOT read as 0 W (= full headroom)
-        grid_valid: "{{ has_value('sensor.shelly_phase_a_power_smoothed') }}"
+        grid_valid: "{{ has_value('sensor.shelly_phase_a_power') and has_value('sensor.shelly_phase_a_power_smoothed') }}"
         # Device limits actually set (helpers reset on restart; devices don't)
         limits_dirty: >-
           {{ ['number.solarflow_800_pro_output_limit', 'number.solarflow_800_pro_input_limit',
@@ -186,7 +191,7 @@
           {{ [[last_charge + grid_headroom, 0] | max,
               [max_total_charge, max_per_device * n_want] | min] | min }}
         target_total: >-
-          {% if last_charge == 0 %}{{ desired_total }}
+          {% if last_charge == 0 or grid > grid_ceiling %}{{ desired_total }}
           {% elif desired_total >= last_charge %}{{ [desired_total, last_charge + ramp_up_step] | min }}
           {% else %}{{ [desired_total, last_charge - ramp_down_step] | max }}
           {% endif %}
@@ -408,6 +413,12 @@
           {{ (((([target_soc - soc_1, 0] | max) if avail_1 else 0)
               + (([target_soc - soc_2, 0] | max) if avail_2 else 0))
              * 5.76 / 100) | round(2) }}
+        # The frozen 22:00 Open-Meteo snapshot the charge decision was based on
+        pv_snapshot: >-
+          {{ (states('sensor.open_meteo_pv_forecast_22h_snapshot') | float(0) | round(1) ~ ' kWh')
+             if is_number(states('sensor.open_meteo_pv_forecast_22h_snapshot')) else 'N/A' }}
+        pv_for: >-
+          {{ state_attr('sensor.open_meteo_pv_forecast_22h_snapshot', 'forecast_for') or 'tomorrow' }}
     - service: notify.mobile_app_v5
       data:
         title: "SolarFlow: Carga noturna planeada"
@@ -416,5 +427,6 @@
           Current SoC: {{ (soc_1 | round(0) | int ~ '%') if avail_1 else 'N/A' }} - {{ (soc_2 | round(0) | int ~ '%') if avail_2 else 'N/A' }}.
           To charge kWh: {{ estimated_charge_kwh }} kWh
           Predicted consumption: {{ states('sensor.solarflow_planned_high_tariff_consumption') }} kWh.
+          Predicted PV {{ pv_for }}: {{ pv_snapshot }}.
         data:
           tag: solarflow_night_charge_plan

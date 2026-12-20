@@ -36,6 +36,7 @@
       - input_boolean.solarflow_night_charge_planned
       - input_boolean.solarflow_overnight_discharge_planned
       - input_boolean.solarflow_overnight_plan_ready
+      - input_boolean.solarflow_use_ac_power_feedback
       - input_number.pv_east_power_override_w
       - input_number.pv_flat_power_override_w
       - input_number.pv_south_power_override_w
@@ -46,6 +47,7 @@
       - input_number.solarflow_soc_charge_max
       - input_number.solarflow_soc_discharge_min
       - input_text.zendure_last_full_date
+      - input_text.solarflow_grid_control_state
       - light.hue_color_lamp_1
       - number.ev_charger_charging_current
       - number.solarflow_800_pro_2_input_limit
@@ -139,6 +141,7 @@
       - input_boolean.solarflow_night_charge_planned
       - input_boolean.solarflow_overnight_discharge_planned
       - input_boolean.solarflow_overnight_plan_ready
+      - input_boolean.solarflow_use_ac_power_feedback
       - input_number.pv_east_power_override_w
       - input_number.pv_flat_power_override_w
       - input_number.pv_south_power_override_w
@@ -149,6 +152,7 @@
       - input_number.solarflow_soc_charge_max
       - input_number.solarflow_soc_discharge_min
       - input_text.zendure_last_full_date
+      - input_text.solarflow_grid_control_state
       - light.hue_color_lamp_1
       - number.solarflow_800_pro_2_input_limit
       - number.solarflow_800_pro_2_output_limit
@@ -223,6 +227,7 @@
         - input_boolean.solarflow_night_charge_planned
         - input_boolean.solarflow_overnight_discharge_planned
         - input_boolean.solarflow_overnight_plan_ready
+        - input_boolean.solarflow_use_ac_power_feedback
         - input_number.pv_east_power_override_w
         - input_number.pv_flat_power_override_w
         - input_number.pv_south_power_override_w
@@ -233,6 +238,7 @@
         - input_number.solarflow_soc_charge_max
         - input_number.solarflow_soc_discharge_min
         - input_text.zendure_last_full_date
+        - input_text.solarflow_grid_control_state
         - light.hue_color_lamp_1
         - number.solarflow_800_pro_2_input_limit
         - number.solarflow_800_pro_2_output_limit

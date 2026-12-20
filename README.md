@@ -43,7 +43,7 @@ Summary of the active pieces:
 | `11_solarflow_day-grid-zero.yaml` | Active | Core grid-zero controller. Runs 07:00–00:00 and continues overnight until 07:00 when the 22:00 plan selects high-PV discharge; overnight discharge stops per battery at 40% SoC. |
 | `12_solarflow_night-charge-weather.yaml` | Active | At 22:00, decides from the next-day forecast whether to charge during the low tariff. If selected, it charges batteries below the forecast-based target until 08:00, and auto 11 does not discharge that night. |
 | `14_solaflow_health.yaml` | Active | Sets the SoC charge cap (90 %, or 100 % once every 15 days). |
-| `15_solarflow_grid-breaker-guard.yaml` | Active | Emergency stop: cuts AC charge on both devices if import sustains > 4400 W for 1 minute. |
+| `15_solarflow_grid-breaker-guard.yaml` | Active | Sheds SolarFlow AC charge within ~3 s when raw import > 4400 W (back to 4100 W; to 0 above 4600 W). Never touches the EV. |
 
 ## EV Charging
 
@@ -196,11 +196,19 @@ SolarFlow PV input, so account for that measurement difference when tuning.
   `solarflow_min_delta`, `solarflow_deadband`, `solarflow_evening_soc_min`,
   `solarflow_low_pv_soc_limit` and `solarflow_pv_threshold_kwh` are defined
   but currently unused (auto 11 hard-codes its own `min_delta` of 30 W).
-- `helpers/input_bolean.yaml` — `solarflow_night_charge_planned` (set by auto
-  12), `gate_sentinel`, `ev_charge_enable`.
+- `helpers/input_boolean.yaml` — night-plan / grid-zero override toggles,
+  `solarflow_use_ac_power_feedback` (opt-in measured AC discharge feedback;
+  off at restart), `gate_sentinel`, `ev_charge_enable`.
 - `helpers/input_text.yaml` — `zendure_last_full_date`,
   `zendure_last_deep_discharge_date` (the first is read/written by auto 14;
-  the second is currently unused).
+  the second is currently unused), and `solarflow_grid_control_state` (restored
+  command/reversal timing; leave this managed by automation 11).
+
+The grid-zero controller uses quick same-mode reductions, fresh-data command
+pacing and fast (~3–4 s) mode changes that only happen at confirmed zero
+power, so an overshoot can never flip charge/discharge (stricter thresholds
+apply only within 60 s of a previous flip). Restart Home Assistant when deploying its new YAML
+helpers; initially leave measured AC feedback off until telemetry is verified.
 
 ## Prerequisites
 

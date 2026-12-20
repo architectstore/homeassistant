@@ -1,44 +1,108 @@
 # ============================================================================
-# SAFETY: Grid breaker guard – cut SolarFlow AC charge if import > 4400 W
-# Sustained for 1 minute to ignore transient spikes.
+# SAFETY: Grid breaker guard – shed SolarFlow AC charging on high grid import
+#
+# Contract: 4.6 kVA single phase. Only the SolarFlow AC CHARGE power is
+# controlled here (by design the EV and battery discharge are not touched), so
+# this guard can remove at most the batteries' own charging (<= 2000 W).
+#
+# Fast and proportional, on the RAW Shelly reading (the 10 s smoothed average
+# lags a spike by ~5-10 s):
+#   - import > guard_w (4400 W) for 3 s -> cut the charge by the excess so the
+#     grid falls back to target_w (4100 W, automation 12/13's own ceiling)
+#   - import > hard_w (4600 W, the contract) -> cut charging to 0 at once
+#   - re-checked every 5 s while the import stays above guard_w, so a load
+#     that keeps growing is followed down step by step
+# Automations 12/13 keep their 4100 W headroom ceiling afterwards, so they do
+# not ramp back into the overload.
 # ============================================================================
 
 - id: solarflow_grid_breaker_guard
-  alias: "SolarFlow – Grid Breaker Guard (>4400 W × 1 min)"
+  alias: "SolarFlow – Grid Breaker Guard (charge shed > 4400 W)"
   description: >
-    Emergency stop: if grid import sustains above 4400 W for 1 full minute,
-    immediately cut all SolarFlow AC charging on both devices to protect the
-    utility breaker. Does not touch discharge — SolarFlow may already be helping
-    reduce import. Automation 12 will resume charging on its next ~1-min cycle
-    if conditions allow (headroom check will prevent re-overload).
+    Sheds SolarFlow AC charging when raw grid import exceeds 4400 W for 3 s
+    (proportionally, back to 4100 W) and cuts it to 0 above the 4600 W
+    contract. Re-checks every 5 s while the overload lasts. Never touches the
+    EV or battery discharge.
   mode: single
+  max_exceeded: silent
 
   trigger:
     - platform: numeric_state
-      entity_id: sensor.shelly_phase_a_power_smoothed
+      entity_id: sensor.shelly_phase_a_power
       above: 4400
-      for: "00:01:00"
+      for: "00:00:03"
+      id: overload
+    - platform: time_pattern
+      seconds: "/5"
+      id: recheck
+
+  condition:
+    - condition: template
+      value_template: >-
+        {{ has_value('sensor.shelly_phase_a_power')
+           and states('sensor.shelly_phase_a_power') | float(0) > 4400
+           and (states('number.solarflow_800_pro_input_limit') | float(0)
+                + states('number.solarflow_800_pro_2_input_limit') | float(0)) > 0 }}
+    # The periodic recheck must not act on a single-sample spike: require the
+    # smoothed value to confirm the import is genuinely elevated.
+    - condition: template
+      value_template: >-
+        {{ trigger.id == 'overload'
+           or states('sensor.shelly_phase_a_power_smoothed') | float(0) > 4100 }}
 
   action:
+    - variables:
+        target_w: 4100        # W grid import to fall back to (auto 12/13 ceiling)
+        hard_w: 4600          # W contract: above this, no charging at all
+        min_charge: 100       # W below this, charging is pointless -> 0
+        grid: "{{ states('sensor.shelly_phase_a_power') | float(0) }}"
+        in1: "{{ states('number.solarflow_800_pro_input_limit') | float(0) }}"
+        in2: "{{ states('number.solarflow_800_pro_2_input_limit') | float(0) }}"
+        in_total: "{{ in1 + in2 }}"
+        new_total: >-
+          {% set t = in_total - (grid - target_w) %}
+          {{ 0 if grid > hard_w or t < min_charge else ((t / 10) | int) * 10 }}
+        # Keep each battery's share of the charge
+        c1: "{{ ((in1 * new_total / in_total / 10) | int * 10) if in_total > 0 else 0 }}"
+        c2: "{{ ((new_total - c1) | int) if in_total > 0 and in2 > 0 else 0 }}"
+
     - service: number.set_value
       target:
-        entity_id:
-          - number.solarflow_800_pro_input_limit
-          - number.solarflow_800_pro_2_input_limit
+        entity_id: number.solarflow_800_pro_input_limit
       data:
-        value: 0
+        value: "{{ c1 }}"
+      continue_on_error: true
+    - service: number.set_value
+      target:
+        entity_id: number.solarflow_800_pro_2_input_limit
+      data:
+        value: "{{ c2 }}"
       continue_on_error: true
 
     - service: input_number.set_value
       target:
         entity_id: input_number.solarflow_charge_last
       data:
-        value: 0
+        value: "{{ c1 + c2 }}"
 
     - service: system_log.write
       data:
         level: warning
         logger: solarflow_grid_control
         message: >
-          ⚡ BREAKER GUARD: grid={{ states('sensor.shelly_phase_a_power_smoothed') }}W
-          sustained >4400 W for 1 min → cut all SolarFlow AC input
+          ⚡ BREAKER GUARD: grid={{ grid }}W charge {{ in_total | int }}->{{ c1 + c2 }}W
+          (b1={{ c1 }} b2={{ c2 }}) trigger={{ trigger.id }}
+
+    - if:
+        - condition: template
+          value_template: "{{ trigger.id == 'overload' }}"
+      then:
+        - service: notify.mobile_app_v5
+          data:
+            title: "⚡ SolarFlow: consumo da rede alto"
+            message: >-
+              Rede {{ grid | int }} W (> 4400 W). Carga das baterias reduzida
+              {{ in_total | int }} → {{ c1 + c2 }} W às {{ now().strftime('%H:%M:%S') }}.
+            data:
+              tag: solarflow_grid_breaker_guard
+          continue_on_error: true

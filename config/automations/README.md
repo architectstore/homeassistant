@@ -19,7 +19,7 @@ are managed as a fleet: all power limits are tracked in **total watts** and spli
 | `18_solarflow_overnight-discharge-plan.yaml` | **Active** | At 22:00, after auto 12 has had time to save a charge plan, saves whether high-PV forecast and SoC allow overnight discharge through 07:00. The decision remains fixed until 08:00. |
 | `13_solarflow_emergency-charge.yaml` | **Active** | Manual override: while `input_boolean.solarflow_emergency_charge` is on, charges both batteries to 100 % with the same headroom/ramp logic as 12 (4100 W grid ceiling). Automations 11 and 12 are blocked while it is on. Toggle auto-switches off once all batteries are full, or after a 6 h timeout (with a notification). |
 | `14_solarflow_health.yaml` | **Active** | Battery health management: sets `soc_charge_max` (90 % normally, 100 % once every 15 days). |
-| `15_solarflow_grid-breaker-guard.yaml` | **Active** | Emergency safety: cuts SolarFlow AC input if grid import sustains above 4400 W for 1 minute. |
+| `15_solarflow_grid-breaker-guard.yaml` | **Active** | Safety: raw grid import > 4400 W for 3 s sheds SolarFlow AC charging back to 4100 W (to 0 above 4600 W); rechecks every 5 s. Never touches the EV or discharge. |
 | `16_solarflow_grid-sensor-failsafe.yaml` | **Active** | Failsafe: if the Shelly reading is unavailable for 30 s (MQTT sensor has `expire_after: 60`), zeroes all SolarFlow charge/discharge limits and helpers (idle) and notifies. Re-checks every minute; 11/12/13 resume on their own when the reading returns. |
 | `17_solarflow_offline-alert.yaml` | **Active** | Notifies when either SolarFlow battery's SoC sensor is `unavailable` for 2 min, and again when it comes back. |
 | `20_ev-charge.yaml` | **Active** | Alerts if charging is enabled while connectivity is unknown/unavailable or charger status is not `charged`; stops when master enable is turned off; night schedule 22:00–08:00 (13 A) is gated on grid headroom. |
@@ -77,14 +77,17 @@ device does not block control.
 
 ## Grid Safety Architecture
 
-Two-layer protection for the utility contract, keyed off
-`sensor.shelly_phase_a_power_smoothed` (10 s moving average of the Shelly
-reading; negative = export, positive = import):
+Layered protection for the utility contract. The SolarFlow charge guards use
+the **raw** `sensor.shelly_phase_a_power` (or the higher of raw and the 10 s
+`_smoothed` average) so a load spike is seen within seconds; negative =
+export, positive = import. By design only SolarFlow **charging** is shed —
+the EV and battery discharge are never used for overload protection, so
+house + EV load above 4.6 kVA is not prevented by these guards:
 
 | Layer | Where | Threshold | Behaviour |
 |---|---|---|---|
-| Proactive (headroom) | Auto 12 variables | **4100 W** | Dynamically caps charge power to `min(2000, last_charge + 4100 − current_import)`. Ramps up +500 W per ~1-min tick and down −1000 W per tick (plus a fast re-evaluation when import stays above 4100 W for 5 s). Charge below 100 W is not started. Kept below the SolarFlow's 4400 W breaker guard and the EV's 4900 W × 15 min stop threshold. |
-| Reactive (breaker guard) | Auto 15 | **4400 W × 1 min** | Cuts both devices' `input_limit` to 0. Does not touch discharge. Auto 12 resumes on its next ~1‑min cycle if headroom allows. |
+| Proactive (headroom) | Autos 12 / 13 | **4100 W** | Caps charge power to `min(2000, last_charge + 4100 − import)`, import = max(raw, smoothed). Ramps up +500 W per ~1-min tick; when import is **above** 4100 W it cuts straight to the allowed headroom in one step (fast re-evaluation on raw import > 4100 W for 3 s). Charge below 100 W is not started. |
+| Reactive (breaker guard) | Auto 15 | raw **4400 W × 3 s**, **4600 W** hard | Sheds the excess from both devices' `input_limit` (proportionally, back to 4100 W); above 4600 W cuts charging to 0. Rechecks every 5 s while above 4400 W (confirmed by smoothed > 4100 W). Phone notification on the first trigger. Does not touch discharge or the EV. |
 | Sensor loss (failsafe) | Auto 16 | Shelly unavailable **30 s** (MQTT sensor `expire_after: 60`) | Zeroes all SolarFlow charge/discharge limits and helpers (idle) and notifies; rechecks every minute. 11/12/13 resume once the reading returns. |
 | EV-specific | Auto 20 (via `templates/13_grid_safety.yaml`) | start < **2000 W**, stop > **4900 W** × 15 min | Independent of the SolarFlow guards above — gates whether the EV charger is allowed to run at night. The long 15-min sustain is deliberate: short excursions up to ~5 kVA are tolerated, and it gives auto 12 plenty of time to back off first. It watches total grid import, so it also catches loads that are not the battery. |
 
@@ -115,11 +118,37 @@ into the loop and causing the oscillation).
 
 - **Triggers**: every raw Shelly update, a 2 s heartbeat, time edges, HA start.
   No `for:` delays.
-- **Settle gate**: acts only ≥ `settle_s` (4 s) after the previous command, so
-  the inverter's response is visible before correcting again.
-- **Deadband**: |grid − 20 W| < 40 W → hold. `gain` 0.8, `max_step` 800 W.
-- **Direction changes pass through 0** for one cycle; export while discharging
-  only reduces the discharge, it never flips straight into charging.
+- **Freshness / pacing**: normal commands require a Shelly report newer than
+  the last command, no older than 5 s, and at least 2 s between writes.
+  Every device-command attempt (including repairs and mode-only writes) gets
+  a dedicated timestamp in `input_text.solarflow_grid_control_state`.
+  SoC cutoffs and forced overnight-charge cancellation bypass normal pacing.
+- **Adaptive settle gate**: increases normally wait 4 s. With verified AC
+  feedback enabled, fresh measured discharge within 100 W of the command can
+  release the gate after 2 s. Charging retains the conservative 4 s fallback.
+- **Fast reductions**: adverse import/export errors above 150 W reduce existing
+  charge/discharge directly, without the usual 800 W ramp cap or 4 s wait.
+  They still require fresh grid data and the 2 s command interval, and never
+  jump into the opposite direction. A repeat reduction within 4 s of the last
+  one (inverter still ramping) uses half the error, unless valid AC feedback
+  makes the base exact — this prevents double-counting the lag.
+- **Deadband**: |grid − 20 W| < 40 W → hold. Normal gain 0.8 / step 800 W;
+  settled errors ≥800 W use gain 0.9 / step up to 1600 W, still capacity-capped.
+- **Fast, overshoot-proof mode changes** (~3–4 s from load change to the new
+  direction): first the existing power is cut to 0. Opposite demand only
+  counts once zero is *confirmed* — all limits read 0, the zero command is
+  ≥2 s old, measured AC output ≈0 when feedback is on — and then only when two
+  fresh grid readings ≥1 s apart agree within 100 W (a still-ramping inverter
+  moves the grid, so it can't pass). At that point the grid shows pure house
+  load minus PV, so an overshoot of our own command can never cause a flip.
+  The mode is switched and, in the same run, power is applied as soon as each
+  switched inverter reports the new mode (≤5 s wait; no ack → stays at 0 W,
+  retry after 20 s). Only devices needing a change are switched.
+  Anti-chatter instead of a fixed dwell: within 60 s of the last flip, the
+  opposite demand must exceed 300 W (instead of 150 W) for 5 s (instead of
+  1 s); a single inverter never switches twice within 5 s. Stopping is never
+  delayed. Startup/time-edge events, stale grid data and gaps over 4 s in
+  observations restart the check.
 - **SoC floors**: per battery, at `solarflow_soc_discharge_min`; a floored
   battery's share goes to the other.
 - **Evening hold (from 22:00)**: a battery under 40 % SoC is not discharged
@@ -133,9 +162,16 @@ into the loop and causing the oscillation).
   charging while the other continues.
 - **Charge**: only when sun elevation > 3° and SoC < `soc_charge_max`,
   capped by the EV reservation.
-- **Self-repair**: if device limits differ from the commanded values by > 30 W
-  the limits are re-written. A new command must also differ from the last one
-  by ≥ `min_delta` (30 W), unless it is 0.
+- **Self-repair / deduplication**: only readable limits differing by ≥30 W,
+  transitions from zero, or exact zero cutoffs are written. Unchanged modes
+  and limits are not rewritten. Zero-limit writes precede positive writes.
+- **Optional AC feedback**: `input_boolean.solarflow_use_ac_power_feedback` is
+  off (and resets off at restart). Enable only after verifying each available
+  inverter's `output_home_power` is positive AC discharge and updates promptly.
+  Samples must be fresh, newer than the command and within 2 s of the Shelly
+  report. Stale/invalid measurements fall back to command-based control.
+  DC `output_pack_power` is never used as AC feedback. No per-device measured
+  AC input has been identified, so charging remains command-based.
 - Tuning knobs are the first variables in the action block.
 
 **EV export priority**: while `binary_sensor.ev_charger_connectivity_2` and
@@ -181,7 +217,7 @@ forecast-based target so the high-tariff day is served by the batteries.
 - `binary_sensor.solarflow_low_pv_day` = target > floor + 10 %.
 - `sensor.solarflow_planned_high_tariff_consumption` selects the maximum
   forecast temperature for the same planning day: ≥18 °C = 6 kWh, 16–<18 °C =
-  12 kWh, 14–<16 °C = 15 kWh, and <14 °C = 20 kWh. It uses tomorrow's forecast
+  10 kWh, 14–<16 °C = 12 kWh, 13–<14 °C = 15 kWh, and <13 °C = 17 kWh. It uses tomorrow's forecast
   from 22:00–23:59 and today's from 00:00–21:59, keeping the planning day
   aligned across midnight.
 - `input_number.solarflow_daily_consumption_kwh` remains the manual fallback
@@ -211,7 +247,7 @@ high-PV overnight discharge.
 **Behaviour**: at 22:00, each battery below target (start hysteresis 8 %, latched by
 `solarflow_night_charge_planned`) is charged,
 split per battery, max 2000 W total / 1000 W per device. Charge power =
-`last_charge + (4100 − grid)` capped, ramp +500 / −1000 W per tick (the grid
+`last_charge + (4100 − grid)` capped, ramp +500 W per tick up, straight to the headroom when over 4100 W (the grid
 reading already contains the charge, so headroom is added to it). The saved
 PV snapshot stays unchanged at midnight, covering the same calendar day.
 At the 08:00 hand-over, limits and helpers are zeroed.
@@ -221,7 +257,9 @@ the target or restarting Home Assistant during the night.
 **Phone notification**: when `solarflow_night_charge_planned` changes from off to
 on during 22:00–08:00, a separate automation sends `notify.mobile_app_v5` the
 target SoC, current battery levels, predicted consumption, and estimated stored
-energy to add (5.76 kWh per battery, excluding charging losses). It does not
+energy to add (5.76 kWh per battery, excluding charging losses), and the
+frozen 22:00 PV snapshot (`sensor.open_meteo_pv_forecast_22h_snapshot`, with
+its `forecast_for` date) the decision was based on. It does not
 notify on every charging tick or when no charge plan is selected. A selected
 plan may wait for grid headroom before actual charging starts.
 If the initial decision was missed, the notification is sent when a later retry
@@ -248,15 +286,18 @@ two-device average used elsewhere.
 
 ### 15 — Grid Breaker Guard (active)
 
-**Trigger**: `sensor.shelly_phase_a_power_smoothed > 4400 W` sustained for
-**1 minute** (ignores spikes).
+**Trigger**: raw `sensor.shelly_phase_a_power > 4400 W` for **3 s**, plus a
+5 s recheck while it stays above 4400 W (the recheck also needs the smoothed
+value > 4100 W, so a single-sample spike is ignored). Only acts while some
+SolarFlow input limit is > 0.
 
-**Action**: Sets `input_limit = 0` on both devices and zeroes
-`solarflow_charge_last`. Does **not** touch `output_limit` — discharge
-continues to help reduce import.
+**Action**: new charge = current input limits − (import − 4100 W), split in
+the same proportion per device; 0 if import > 4600 W or the result is under
+100 W. Updates `solarflow_charge_last`. Does **not** touch `output_limit` or
+the EV. A phone notification is sent on the first trigger.
 
-**Recovery**: Auto 12 re-evaluates on its next ~1-min cycle. The headroom
-check prevents immediate re-overload.
+**Recovery**: autos 12/13 keep their 4100 W headroom ceiling, so they do not
+ramp back into the overload.
 
 ---
 
@@ -323,6 +364,8 @@ This file has **three** automations:
 | `input_boolean.solarflow_overnight_discharge_planned` | off | Saved 22:00 decision that grants auto 11 overnight discharge until 07:00 |
 | `input_boolean.solarflow_overnight_plan_ready` | off | Marks the 22:00 charge/discharge decision complete until 08:00 |
 | `input_boolean.solarflow_grid_zero_bypass` | off | Lets automation 11 keep grid-zero control overnight; suppresses automation 12 night charging while on. Charging in automation 11 remains solar-only. |
+| `input_boolean.solarflow_use_ac_power_feedback` | off at restart | Opt-in verified actual AC discharge feedback / early settling; never substitutes DC battery power for AC flow. |
+| `input_text.solarflow_grid_control_state` | empty | Restored controller timing: last command, pending reversal direction/time/grid sample, mode-attempt time/failure, last reduction; do not edit manually. |
 | `input_boolean.ev_charge_enable` | — | Master EV charging kill switch, read by autos 20 and 21 |
 | `input_boolean.ev_session_solar` | off | Set by auto 21 when it starts a solar session; makes auto 20's 08:00 stop skip it |
 
@@ -330,6 +373,12 @@ This file has **three** automations:
 
 ## Common Pitfalls
 
+- **Deploying the grid-controller update**: restart Home Assistant to load the
+  new YAML helpers before using the updated automation. A template/automation
+  reload alone does not guarantee the new helpers exist. Leave AC feedback off
+  initially and inspect traces for `fast_reduce`, `fast_followup`, `settled`,
+  `zero_confirmed`, `recent_flip` and `reversal_ready` before tuning. These defaults are conservative starting
+  points, not manufacturer-certified timings or a guarantee of inverter life.
 - **Check traces**: Developer Tools → Traces → `solarflow_day_grid_zero_step_100w`
   for IDLE / branch-taken reasons.
 - **Night plan handoff**: the night policy is decided at 22:00 from tomorrow's
@@ -343,11 +392,11 @@ This file has **three** automations:
   above), so the battery no longer races the EV for solar surplus.
 - **EV + SolarFlow overlap (nighttime, import)**: if both EV and SolarFlow
   charge simultaneously at night, the headroom logic in auto 12 backs off the
-  SolarFlow charge when import approaches 4100 W (fast 5 s trigger plus ramp).
-  A brief excursion above the 4.6 kVA contract is tolerated; the breaker does
-  not trip immediately. Auto 15 is the final backstop
-  at 4400 W for SolarFlow; auto 20's own 4900 W/15 min alert is the backstop
-  for the EV charger.
+  SolarFlow charge as soon as raw import exceeds 4100 W (3 s, cut straight to
+  headroom), and auto 15 sheds the rest above 4400 W within ~3–5 s. The
+  battery can remove at most its own ≤2000 W of charging: if house + EV alone
+  exceed 4.6 kVA, only auto 20's 4900 W × 15 min EV stop applies (by choice,
+  the EV is not load-shed by the SolarFlow guards).
 - **Shelly sign convention**: negative = export, positive = import. If
   inverted, reverse all thresholds in autos 11, 12, 15, 20, and 21.
 - **Device 2 offline**: autos 11, 12 and 13 skip the unavailable device and run

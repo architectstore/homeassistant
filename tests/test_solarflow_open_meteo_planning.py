@@ -13,6 +13,7 @@ CONFIG = Path(__file__).resolve().parents[1] / "config"
 SENSORS = yaml.safe_load((CONFIG / "templates/15_solarflow_plan.yaml").read_text())[0]["sensor"]
 PV = next(s for s in SENSORS if s["unique_id"] == "solarflow_planning_pv_forecast")
 TARGET = next(s for s in SENSORS if s["unique_id"] == "solarflow_night_target_soc")
+CONSUMPTION = next(s for s in SENSORS if s["unique_id"] == "solarflow_planned_high_tariff_consumption_kwh")
 SNAPSHOT = "sensor.open_meteo_pv_forecast_22h_snapshot"
 PLANNING = "sensor.solarflow_planning_pv_forecast"
 
@@ -54,6 +55,25 @@ class OpenMeteoPlanningTests(unittest.TestCase):
             except (ValueError, SyntaxError):
                 pass
         return result
+
+    def test_consumption_temperature_bands_for_same_planning_day(self):
+        for hour, weather_entity in ((22, "sensor.tomorrow_weather_forecast"),
+                                     (7, "sensor.today_weather_forecast")):
+            for temperature, expected in ((18, 6), (20, 6), (17.99, 10), (16, 10),
+                                          (15.99, 12), (14, 12), (13.99, 15),
+                                          (13, 15), (12.99, 17), (0, 17)):
+                with self.subTest(hour=hour, temperature=temperature):
+                    self.setup_scenario(datetime(2026, 12, 20, hour), "2026-12-20")
+                    self.env.globals["state_attr"] = lambda entity, attr: (
+                        temperature if entity == weather_entity and attr == "temperature" else None)
+                    self.assertTrue(self.render(CONSUMPTION["availability"]))
+                    self.assertEqual(self.render(CONSUMPTION["state"]), expected)
+
+    def test_consumption_keeps_manual_fallback_without_weather(self):
+        self.setup_scenario(datetime(2026, 12, 20, 22), "2026-12-21")
+        self.values["input_number.solarflow_daily_consumption_kwh"] = "8.5"
+        self.assertTrue(self.render(CONSUMPTION["availability"]))
+        self.assertEqual(self.render(CONSUMPTION["state"]), 8.5)
 
     def test_new_snapshot_is_valid_at_night_and_through_following_day(self):
         for now in (datetime(2026, 12, 19, 22, 0, 30),
@@ -128,6 +148,8 @@ class OpenMeteoPlanningTests(unittest.TestCase):
                           state_trigger["entity_id"]):
             self.assertIn(SNAPSHOT, inventory)
             self.assertIn(PLANNING, inventory)
+            self.assertIn("input_boolean.solarflow_use_ac_power_feedback", inventory)
+            self.assertIn("input_text.solarflow_grid_control_state", inventory)
 
     def test_all_pv_policies_use_same_snapshot_and_allow_capture_handoff(self):
         day = (CONFIG / "automations/11_solarflow_day-grid-zero.yaml").read_text()

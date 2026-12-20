@@ -36,15 +36,21 @@ class GridZeroBypassTests(unittest.TestCase):
             "input_number.solarflow_soc_discharge_min": "25",
             "input_number.solarflow_soc_charge_max": "90",
             "sensor.solarflow_planning_pv_forecast": "2",
+            "input_text.solarflow_grid_control_state": "{}",
+            "input_boolean.solarflow_use_ac_power_feedback": "off",
         }
         for device in ("solarflow_800_pro", "solarflow_800_pro_2"):
             self.values[f"sensor.{device}_electric_level"] = str(soc)
             self.values[f"number.{device}_input_limit"] = "1000"
             self.values[f"number.{device}_output_limit"] = "0"
+            self.values[f"select.{device}_ac_mode"] = "input"
 
         class States:
             def __call__(_, entity):
                 return self.values.get(entity, "unknown")
+
+            def __getitem__(_, entity):
+                return self.reports.get(entity)
 
         states = States()
         # The previous charge command is only one second old: not settled.
@@ -52,6 +58,14 @@ class GridZeroBypassTests(unittest.TestCase):
             name: SimpleNamespace(last_changed=self.now - timedelta(seconds=1))
             for name in ("solarflow_charge_last", "solarflow_discharge_last")
         })
+        states.sensor = SimpleNamespace(shelly_phase_a_power=SimpleNamespace(
+            last_reported=self.now - timedelta(milliseconds=100)))
+        states.select = SimpleNamespace(**{
+            f"{device}_ac_mode": SimpleNamespace(last_changed=self.now - timedelta(seconds=60))
+            for device in ("solarflow_800_pro", "solarflow_800_pro_2")
+        })
+        self.reports = {}
+        self.states = states
         self.env = NativeEnvironment()
         self.env.globals.update(
             states=states,
@@ -76,7 +90,7 @@ class GridZeroBypassTests(unittest.TestCase):
         return result
 
     def day_variables(self):
-        variables = {"trigger": SimpleNamespace(id="overnight_plan_update")}
+        variables = {"trigger": SimpleNamespace(id=getattr(self, "trigger_id", "overnight_plan_update"))}
         for name, value in DAY["action"][0]["variables"].items():
             variables[name] = self.render(value, variables)
         return variables
