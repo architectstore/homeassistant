@@ -3,7 +3,7 @@
   description: Toggle the Hue color lamp whenever the Queijas Sonoff button is pressed
   triggers:
     - trigger: state
-      entity_id: event.home_queijas_buttons_sonoff_snzb_01m_button_1
+      entity_id: event.home_queijas_buttons_sonoff_snzb_01m_button_3
 
   conditions: []
 

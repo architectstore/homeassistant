@@ -1,0 +1,85 @@
+- id: gate_button_pulse_dry_switch
+  alias: Pulse gate relay from Sonoff button
+  description: Turn the gate relay on briefly whenever the Queijas Sonoff button is pressed
+  triggers:
+    - trigger: state
+      entity_id: event.home_queijas_buttons_sonoff_snzb_01m_button_2
+
+  conditions: []
+
+  actions:
+    - action: light.turn_on
+      target:
+        entity_id: light.dry_switch_light
+
+    - delay: "00:00:02"
+
+    - action: light.turn_off
+      target:
+        entity_id: light.dry_switch_light
+      continue_on_error: true
+
+    - wait_template: "{{ is_state('light.dry_switch_light', 'off') }}"
+      timeout: "00:00:05"
+      continue_on_timeout: true
+
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ not wait.completed }}"
+          sequence:
+            - action: notify.mobile_app_v5
+              data:
+                title: "Gate relay did not confirm off"
+                message: >-
+                  light.dry_switch_light did not report off after the gate pulse
+                  ({{ now().strftime('%H:%M') }}). Check the relay.
+                data:
+                  tag: gate_relay_off_unconfirmed
+                  ttl: 0
+                  priority: high
+
+  mode: queued
+
+- id: front_gate_button_pulse_sonoff_mini_zbd
+  alias: Pulse front gate relay from Sonoff button
+  description: Turn the front gate relay on briefly whenever the Queijas Sonoff button is pressed
+  triggers:
+    - trigger: state
+      entity_id: event.home_queijas_buttons_sonoff_snzb_01m_button_1
+
+  conditions: []
+
+  actions:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.sonoff_mini_zbd
+
+    - delay: "00:00:02"
+
+    - action: switch.turn_off
+      target:
+        entity_id: switch.sonoff_mini_zbd
+      continue_on_error: true
+
+    - wait_template: "{{ is_state('switch.sonoff_mini_zbd', 'off') }}"
+      timeout: "00:00:05"
+      continue_on_timeout: true
+
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ not wait.completed }}"
+          sequence:
+            - action: notify.mobile_app_v5
+              data:
+                title: "Gate relay did not confirm off"
+                message: >-
+                  switch.sonoff_mini_zbd did not report off after the gate pulse
+                  ({{ now().strftime('%H:%M') }}). Check the relay.
+                data:
+                  tag: gate_relay_off_unconfirmed
+                  ttl: 0
+                  priority: high
+
+  mode: queued
