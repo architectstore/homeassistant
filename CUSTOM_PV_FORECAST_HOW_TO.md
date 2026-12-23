@@ -58,7 +58,26 @@ Alternatively, change the defaults in the template. The same defaults appear in 
 
 If the arrays have substantially different tilts, or face a direction other than those four, the orientation calculation may need changes too. Changing capacity alone will not account for a new orientation.
 
-### 4. Connect it to a battery planner
+### 4. Add, remove, or change panel groups and orientations
+
+The four groups are built into the template; they are not discovered automatically. Each group has a capacity input and a radiation calculation. Adding a group means adding both parts. A group can represent all arrays that share a similar direction and tilt; arrays with meaningfully different orientations should be modelled separately if the forecast needs to distinguish their output.
+
+**To add an orientation:**
+
+1. Add an `input_number` helper for the new group's capacity in watts in [`config/helpers/input_number.yaml`](config/helpers/input_number.yaml). Follow the existing `pv_*_power_override_w` pattern, including a zero default/override convention if desired.
+2. In `19_open_meteo_pv.yaml`, read the new helper and define the group's installed-capacity fallback, as the existing `flat_kwp`, `south_kwp`, `east_kwp`, and `west_kwp` values do.
+3. Add a plane-of-array radiation calculation for the new tilt and compass direction. The current south/east/west formulas use different projections of the sun vector; changing only the capacity or copying one of those groups does not model a different azimuth correctly.
+4. Include the new capacity multiplied by its estimated radiation in the hourly energy sum. Also add it to the `capacity_kwp` attribute and expose a corresponding `*_power_w` attribute, keeping their fallback values consistent with the calculation.
+5. Add the helper to [`config/automations/60_entity-dependency-watch.yaml`](config/automations/60_entity-dependency-watch.yaml) where the existing PV override helpers are listed, so the repository's dependency watcher knows about it.
+
+**To remove a group:**
+
+- If you only want to stop using it for your installation, set its built-in installed-capacity fallback to `0` in the calculation and in the capacity/power attributes. The helper's value `0` means “use the fallback,” so setting the UI helper to `0` by itself does **not** disable a group while its fallback is positive.
+- If you want to remove the group from the template entirely, remove its helper read, capacity variable, radiation calculation, contribution to the energy sum, and capacity/power attributes. Remove the helper definition and its dependency-watcher entries too if they are no longer used elsewhere.
+
+If the group is staying but its compass direction or tilt is changing, update its radiation calculation to use that actual orientation. The existing flat, south, east, and west formulas have different assumptions, so renaming a group or changing only its capacity does not rotate the model.
+
+### 5. Connect it to a battery planner
 
 For a nightly battery decision, the main input is usually **`sensor.open_meteo_pv_forecast_22h_snapshot`**. Use its kWh state as the forecast energy and verify that `forecast_for` matches the day the battery plan is for.
 
