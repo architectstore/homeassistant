@@ -22,6 +22,7 @@ are managed as a fleet: all power limits are tracked in **total watts** and spli
 | `15_solarflow_grid-breaker-guard.yaml` | **Active** | Safety: raw grid import > 4400 W for 3 s sheds SolarFlow AC charging back to 4100 W (to 0 above 4600 W); rechecks every 5 s. Never touches the EV or discharge. |
 | `16_solarflow_grid-sensor-failsafe.yaml` | **Active** | Failsafe: if the Shelly reading is unavailable for 30 s (MQTT sensor has `expire_after: 60`), zeroes all SolarFlow charge/discharge limits and helpers (idle) and notifies. Re-checks every minute; 11/12/13 resume on their own when the reading returns. |
 | `17_solarflow_offline-alert.yaml` | **Active** | Notifies when either SolarFlow battery's SoC sensor is `unavailable` for 2 min, and again when it comes back. |
+| `19_solarflow_floor-recovery.yaml` | **Active** | If a battery falls at least 5 percentage points below the configured discharge floor, takes temporary ownership and grid-charges it back to the floor (up to 1,000 W per battery, capped by the 4,100 W grid ceiling). |
 | `20_ev-charge.yaml` | **Active** | Alerts if charging is enabled while connectivity is unknown/unavailable or charger status is not `charged`; stops when master enable is turned off; night schedule 22:00–08:00 (13 A) is gated on grid headroom. |
 | `21_ev-charge_sun.yaml` | **Active** | Solar-surplus EV charging (10 A): starts on sustained export, stops on sustained import (daytime only). |
 | `30_lights-backyard.yaml` | Active | Backyard light on sun schedule (sunset+30 / sunrise‑60), resyncs on HA start. |
@@ -151,6 +152,10 @@ into the loop and causing the oscillation).
   observations restart the check.
 - **SoC floors**: per battery, at `solarflow_soc_discharge_min`; a floored
   battery's share goes to the other.
+- **Floor recovery**: if a battery reaches floor −5 percentage points,
+  automation 19 latches recovery and grid-charges each battery below the floor
+  until it reaches the floor. Recovery is headroom-capped and yields to force
+  idle, emergency charge, and grid-zero bypass.
 - **Evening hold (from 22:00)**: a battery under 40 % SoC is not discharged
   when tomorrow's PV forecast is under 10 kWh (treated like the floor).
 - **High-PV overnight discharge**: at 22:00, a fresh next-day PV forecast of
@@ -380,6 +385,7 @@ This file has **three** automations:
 | `input_boolean.solarflow_overnight_discharge_planned` | off | Saved 22:00 decision that grants auto 11 overnight discharge until 07:00 |
 | `input_boolean.solarflow_overnight_plan_ready` | off | Marks the 22:00 charge/discharge decision complete until 08:00 |
 | `input_boolean.solarflow_grid_zero_bypass` | off | Lets automation 11 keep grid-zero control overnight; suppresses automation 12 night charging while on. Charging in automation 11 remains solar-only. |
+| `input_boolean.solarflow_floor_recovery` | off | Temporary ownership latch while auto 19 charges batteries back to the configured discharge floor. |
 | `input_boolean.solarflow_use_ac_power_feedback` | off at restart | Opt-in verified actual AC discharge feedback / early settling; never substitutes DC battery power for AC flow. |
 | `input_text.solarflow_grid_control_state` | empty | Restored controller timing: last command, pending reversal direction/time/grid sample, mode-attempt time/failure, last reduction; do not edit manually. |
 | `input_boolean.ev_charge_enable` | — | Master EV charging kill switch, read by autos 20 and 21 |

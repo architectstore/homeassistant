@@ -19,6 +19,10 @@ solarflow_grid_zero_bypass:
   name: "SolarFlow grid-zero overnight bypass"
   icon: mdi:transmission-tower
 
+solarflow_floor_recovery:
+  name: "SolarFlow discharge-floor recovery active"
+  icon: mdi:battery-sync
+
 # Enable only after confirming output_home_power is actual positive AC output
 # and updates promptly. Charge regulation always uses the command fallback.
 solarflow_use_ac_power_feedback:

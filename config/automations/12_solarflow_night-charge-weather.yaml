@@ -8,8 +8,8 @@
 #
 # Ownership (who may touch the inverters) - complementary with automation 11:
 #   * 12 owns charging from 22:00-08:00 when a night-charge plan is saved.
-#     If no overnight-discharge plan was selected, a missed charge decision
-#     can recover later in the window when valid forecast data arrives.
+#     The charge decision is made only by the 22:00 trigger. A missed or
+#     unavailable 22:00 decision is not retried during the night.
 #   * After the 22:00 decision, auto 11 either discharges until midnight, or
 #     continues through 07:00 if the overnight-discharge plan was saved.
 #
@@ -22,8 +22,7 @@
 - id: solarflow_night_charge_low_pv_forecast
   alias: "SolarFlow – Low-tariff night charge for low-PV day (per-battery target)"
   description: >
-    Decides at 22:00 whether to charge against the next-day forecast, retrying
-    during the night if no overnight-discharge plan was selected, then charges
+    Decides at 22:00 whether to charge against the next-day forecast, then charges
     each battery below the forecast-based target SoC (sensor.solarflow_night_target_soc)
     from 22:00-08:00 when the next day is a low-PV day. The saved decision keeps
     automation 11 from discharging during the same night.
@@ -62,6 +61,7 @@
         - input_boolean.solarflow_overnight_discharge_planned
         - input_boolean.solarflow_grid_zero_bypass
         - input_boolean.solarflow_force_idle
+        - input_boolean.solarflow_floor_recovery
       id: plan_update
 
     - platform: time
@@ -85,6 +85,9 @@
       state: "off"
     - condition: state
       entity_id: input_boolean.solarflow_force_idle
+      state: "off"
+    - condition: state
+      entity_id: input_boolean.solarflow_floor_recovery
       state: "off"
 
   action:
@@ -137,15 +140,15 @@
         overnight_plan_ready: "{{ is_state('input_boolean.solarflow_overnight_plan_ready', 'on') }}"
         overnight_discharge_planned: "{{ is_state('input_boolean.solarflow_overnight_discharge_planned', 'on') }}"
         planned: "{{ is_state('input_boolean.solarflow_night_charge_planned', 'on') }}"
-        # A ready flag alone must not permanently suppress a missed charge plan.
-        # Preserve an explicitly selected overnight-discharge plan, but retry
-        # charging when neither operating plan was selected at 22:00.
+        # A fresh charge decision is permitted only on the 22:00 trigger.
+        # SoC, forecast, or plan updates later in the night may maintain an
+        # existing charge plan, but cannot create one after discharge began.
         decision_pending: >-
-          {{ in_charge_window
-             and (not overnight_plan_ready or not overnight_discharge_planned) }}
+          {{ trigger.id == 't_2200' }}
         owner: >-
           {{ is_state('input_boolean.solarflow_grid_zero_bypass', 'off')
-             and (planned or (in_charge_window and low_pv_day and decision_pending)) }}
+             and (planned or (low_pv_day and decision_pending
+                              and (not overnight_plan_ready or not overnight_discharge_planned))) }}
         # At 22:00 the derived sensors may still expose yesterday's values
         # for an instant. Require both the raw snapshot and the computed target
         # to carry the new planning date before starting/continuing charging.

@@ -32,7 +32,7 @@
         title: "SolarFlow battery offline"
         message: >-
           {{ trigger.to_state.attributes.friendly_name | default(trigger.entity_id) }}
-          is unavailable ({{ now().strftime('%H:%M') }}).
+          is unavailable at {{ now().strftime('%H:%M') }}.
         data:
           tag: "solarflow_offline_{{ trigger.entity_id | replace('.', '_') }}"
           ttl: 0

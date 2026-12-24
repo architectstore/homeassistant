@@ -32,6 +32,7 @@
       - input_boolean.ev_session_solar
       - input_boolean.gate_sentinel
       - input_boolean.solarflow_emergency_charge
+      - input_boolean.solarflow_floor_recovery
       - input_boolean.solarflow_grid_zero_bypass
       - input_boolean.solarflow_force_idle
       - input_boolean.solarflow_night_charge_planned
@@ -138,6 +139,7 @@
       - input_boolean.ev_session_solar
       - input_boolean.gate_sentinel
       - input_boolean.solarflow_emergency_charge
+      - input_boolean.solarflow_floor_recovery
       - input_boolean.solarflow_grid_zero_bypass
       - input_boolean.solarflow_force_idle
       - input_boolean.solarflow_night_charge_planned
@@ -225,6 +227,7 @@
         - input_boolean.ev_session_solar
         - input_boolean.gate_sentinel
         - input_boolean.solarflow_emergency_charge
+        - input_boolean.solarflow_floor_recovery
         - input_boolean.solarflow_grid_zero_bypass
         - input_boolean.solarflow_force_idle
         - input_boolean.solarflow_night_charge_planned

@@ -1,0 +1,227 @@
+# Recover an unexpectedly low battery without changing the configured floor.
+# Starts only after a battery falls 5 points below the floor, then charges
+# from the grid until every available battery has returned to the floor.
+- id: solarflow_discharge_floor_recovery
+  alias: "SolarFlow – Recover batteries below discharge floor"
+  description: >
+    Takes temporary ownership when a battery is at least 5 percentage points
+    below the configured discharge floor, then uses headroom-capped grid
+    charging until each available battery reaches that floor.
+  mode: restart
+  trace:
+    stored_traces: 50
+
+  trigger:
+    - platform: time_pattern
+      minutes: "/1"
+      id: periodic
+    - platform: state
+      entity_id:
+        - sensor.solarflow_800_pro_electric_level
+        - sensor.solarflow_800_pro_2_electric_level
+      for: "00:00:20"
+      id: soc_change
+    - platform: state
+      entity_id:
+        - input_number.solarflow_soc_discharge_min
+        - input_boolean.solarflow_floor_recovery
+        - input_boolean.solarflow_emergency_charge
+        - input_boolean.solarflow_force_idle
+        - input_boolean.solarflow_grid_zero_bypass
+      id: policy_change
+    - platform: homeassistant
+      event: start
+      id: ha_startup
+
+  action:
+    - variables:
+        grid_ceiling: 4100
+        max_total_charge: 2000
+        max_per_device: 1000
+        ramp_up_step: 500
+        ramp_down_step: 1000
+        min_charge: 100
+        floor: "{{ states('input_number.solarflow_soc_discharge_min') | float(25) }}"
+        active: "{{ is_state('input_boolean.solarflow_floor_recovery', 'on') }}"
+        avail_1: "{{ has_value('sensor.solarflow_800_pro_electric_level') }}"
+        avail_2: "{{ has_value('sensor.solarflow_800_pro_2_electric_level') }}"
+        soc_1: "{{ states('sensor.solarflow_800_pro_electric_level') | float(100) }}"
+        soc_2: "{{ states('sensor.solarflow_800_pro_2_electric_level') | float(100) }}"
+        start_recovery: >-
+          {{ (avail_1 and soc_1 <= floor - 5)
+             or (avail_2 and soc_2 <= floor - 5) }}
+        want_1: "{{ avail_1 and soc_1 < floor }}"
+        want_2: "{{ avail_2 and soc_2 < floor }}"
+        all_recovered: >-
+          {{ (not avail_1 or soc_1 >= floor)
+             and (not avail_2 or soc_2 >= floor)
+             and (avail_1 or avail_2) }}
+        n_want: "{{ (1 if want_1 else 0) + (1 if want_2 else 0) }}"
+        last_charge: "{{ states('input_number.solarflow_charge_last') | float(0) | int }}"
+        last_discharge: "{{ states('input_number.solarflow_discharge_last') | float(0) | int }}"
+        grid: >-
+          {{ [states('sensor.shelly_phase_a_power') | float(0),
+              states('sensor.shelly_phase_a_power_smoothed') | float(0)] | max }}
+        grid_valid: >-
+          {{ has_value('sensor.shelly_phase_a_power')
+             and has_value('sensor.shelly_phase_a_power_smoothed') }}
+        grid_headroom: "{{ (grid_ceiling - grid) | int }}"
+        desired_total: >-
+          {{ [[last_charge + grid_headroom, 0] | max,
+              [max_total_charge, max_per_device * n_want] | min] | min }}
+        target_total: >-
+          {% if last_charge == 0 or grid > grid_ceiling %}{{ desired_total }}
+          {% elif desired_total >= last_charge %}{{ [desired_total, last_charge + ramp_up_step] | min }}
+          {% else %}{{ [desired_total, last_charge - ramp_down_step] | max }}
+          {% endif %}
+        charge_each: >-
+          {{ ([target_total / n_want, max_per_device] | min) | round(0) | int
+             if n_want > 0 else 0 }}
+        c1: "{{ charge_each if want_1 else 0 }}"
+        c2: "{{ charge_each if want_2 else 0 }}"
+        total_applied: "{{ c1 + c2 }}"
+        blocked: >-
+          {{ is_state('input_boolean.solarflow_force_idle', 'on')
+             or is_state('input_boolean.solarflow_emergency_charge', 'on')
+             or is_state('input_boolean.solarflow_grid_zero_bypass', 'on') }}
+
+    - choose:
+        - conditions: >-
+            {{ active and is_state('input_boolean.solarflow_emergency_charge', 'on') }}
+          sequence:
+            - service: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.solarflow_floor_recovery
+            - stop: "Floor recovery yielded to emergency charging"
+
+        # Manual controls take priority and release recovery ownership.
+        - conditions: >-
+            {{ active
+               and is_state('input_boolean.solarflow_emergency_charge', 'off')
+               and blocked }}
+          sequence:
+            - service: number.set_value
+              target:
+                entity_id:
+                  - number.solarflow_800_pro_output_limit
+                  - number.solarflow_800_pro_input_limit
+                  - number.solarflow_800_pro_2_output_limit
+                  - number.solarflow_800_pro_2_input_limit
+              data:
+                value: 0
+              continue_on_error: true
+            - service: input_number.set_value
+              target:
+                entity_id:
+                  - input_number.solarflow_discharge_last
+                  - input_number.solarflow_charge_last
+              data:
+                value: 0
+            - service: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.solarflow_floor_recovery
+            - stop: "Floor recovery yielded to a manual owner"
+
+        # Start only after the 5-point deficit is observed. Restart on the
+        # helper change reevaluates variables with active=true.
+        - conditions: "{{ not active and not blocked and start_recovery }}"
+          sequence:
+            - service: input_boolean.turn_on
+              target:
+                entity_id: input_boolean.solarflow_floor_recovery
+            - stop: "Started discharge-floor recovery"
+
+        - conditions: "{{ active and all_recovered }}"
+          sequence:
+            - service: number.set_value
+              target:
+                entity_id:
+                  - number.solarflow_800_pro_output_limit
+                  - number.solarflow_800_pro_input_limit
+                  - number.solarflow_800_pro_2_output_limit
+                  - number.solarflow_800_pro_2_input_limit
+              data:
+                value: 0
+              continue_on_error: true
+            - service: input_number.set_value
+              target:
+                entity_id:
+                  - input_number.solarflow_discharge_last
+                  - input_number.solarflow_charge_last
+              data:
+                value: 0
+            - service: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.solarflow_floor_recovery
+            - stop: "Batteries recovered to the configured discharge floor"
+
+        - conditions: "{{ active and grid_valid and total_applied >= min_charge }}"
+          sequence:
+            - service: number.set_value
+              target:
+                entity_id:
+                  - number.solarflow_800_pro_output_limit
+                  - number.solarflow_800_pro_2_output_limit
+              data:
+                value: 0
+              continue_on_error: true
+            - service: select.select_option
+              target:
+                entity_id:
+                  - select.solarflow_800_pro_ac_mode
+                  - select.solarflow_800_pro_2_ac_mode
+              data:
+                option: "input"
+              continue_on_error: true
+            - service: number.set_value
+              target:
+                entity_id: number.solarflow_800_pro_input_limit
+              data:
+                value: "{{ c1 }}"
+              continue_on_error: true
+            - service: number.set_value
+              target:
+                entity_id: number.solarflow_800_pro_2_input_limit
+              data:
+                value: "{{ c2 }}"
+              continue_on_error: true
+            - service: input_number.set_value
+              target:
+                entity_id: input_number.solarflow_discharge_last
+              data:
+                value: 0
+            - service: input_number.set_value
+              target:
+                entity_id: input_number.solarflow_charge_last
+              data:
+                value: "{{ total_applied }}"
+            - service: system_log.write
+              data:
+                level: info
+                logger: solarflow_grid_control
+                message: >-
+                  FLOOR RECOVERY total={{ total_applied }}W (b1={{ c1 }} b2={{ c2 }})
+                  soc={{ soc_1 }}/{{ soc_2 }}% floor={{ floor }}% grid={{ grid }}W
+
+      default:
+        - if:
+            - condition: template
+              value_template: "{{ active and (last_charge != 0 or last_discharge != 0) }}"
+          then:
+            - service: number.set_value
+              target:
+                entity_id:
+                  - number.solarflow_800_pro_output_limit
+                  - number.solarflow_800_pro_input_limit
+                  - number.solarflow_800_pro_2_output_limit
+                  - number.solarflow_800_pro_2_input_limit
+              data:
+                value: 0
+              continue_on_error: true
+            - service: input_number.set_value
+              target:
+                entity_id:
+                  - input_number.solarflow_discharge_last
+                  - input_number.solarflow_charge_last
+              data:
+                value: 0

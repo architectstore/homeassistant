@@ -11,5 +11,8 @@
     - action: light.toggle
       target:
         entity_id: light.hue_color_lamp_1
+      data:
+        brightness: 255
+        color_temp_kelvin: 2732
 
   mode: queued

@@ -34,7 +34,7 @@
         title: "Zigbee device offline"
         message: >-
           {{ trigger.to_state.name if trigger.to_state and trigger.to_state.name else trigger.entity_id }}
-          is unavailable ({{ now().strftime('%H:%M') }}).
+          is unavailable at {{ now().strftime('%H:%M') }}.
         data:
           tag: "zigbee_offline_{{ trigger.entity_id | replace('.', '_') }}"
           ttl: 0
@@ -76,7 +76,7 @@
         title: "Zigbee device back online"
         message: >-
           {{ trigger.to_state.name if trigger.to_state and trigger.to_state.name else trigger.entity_id }}
-          is available again ({{ now().strftime('%H:%M') }}).
+          is available again at {{ now().strftime('%H:%M') }}.
         data:
           tag: "zigbee_offline_{{ trigger.entity_id | replace('.', '_') }}"
           ttl: 0
@@ -120,7 +120,7 @@
               title: "Zigbee device still offline"
               message: >-
                 {{ state_attr(repeat.item, 'friendly_name') or repeat.item }}
-                is still unavailable ({{ now().strftime('%H:%M') }}).
+                is still unavailable at {{ now().strftime('%H:%M') }}.
               data:
                 tag: "zigbee_offline_daily_{{ repeat.item | replace('.', '_') }}"
                 ttl: 0

@@ -106,7 +106,7 @@
             title: "⚡ SolarFlow: consumo da rede alto"
             message: >-
               Rede {{ grid | int }} W (> 4400 W). Carga das baterias reduzida
-              {{ in_total | int }} → {{ c1 + c2 }} W às {{ now().strftime('%H:%M:%S') }}.
+              {{ in_total | int }} → {{ c1 + c2 }} W às {{ now().strftime('%H:%M') }}.
             data:
               tag: solarflow_grid_breaker_guard
           continue_on_error: true

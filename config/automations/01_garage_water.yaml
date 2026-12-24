@@ -8,5 +8,5 @@
     - action: notify.mobile_app_v5
       data:
         title: "Alerta: Agua na Garagem"
-        message: "Detetada água acima do nivel ({{ now().strftime('%H:%M') }})."
+        message: "Detetada água acima do nivel às {{ now().strftime('%H:%M') }}."
   mode: single

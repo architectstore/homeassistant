@@ -78,6 +78,7 @@
         - input_boolean.solarflow_overnight_discharge_planned
         - input_boolean.solarflow_overnight_plan_ready
         - input_boolean.solarflow_night_charge_planned
+        - input_boolean.solarflow_floor_recovery
         - input_boolean.solarflow_grid_zero_bypass
         - input_boolean.solarflow_force_idle
       id: overnight_plan_update
@@ -128,6 +129,9 @@
 
     - condition: state
       entity_id: input_boolean.solarflow_force_idle
+      state: "off"
+    - condition: state
+      entity_id: input_boolean.solarflow_floor_recovery
       state: "off"
 
   action:

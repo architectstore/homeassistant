@@ -38,7 +38,7 @@
           {% else %}
             Triggered by {{ trigger.to_state.name if trigger.to_state else trigger.entity_id }}.
           {% endif %}
-          ({{ now().strftime('%H:%M') }})
+          At {{ now().strftime('%H:%M') }}.
         data:
           tag: sentinel_alert
           ttl: 0
