@@ -14,19 +14,25 @@
 
     - delay: "00:00:02"
 
-    - action: light.turn_off
-      target:
-        entity_id: light.dry_switch_light
-      continue_on_error: true
-
-    - wait_template: "{{ is_state('light.dry_switch_light', 'off') }}"
-      timeout: "00:00:05"
-      continue_on_timeout: true
+    - repeat:
+        count: 3
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ not is_state('light.dry_switch_light', 'off') }}"
+            then:
+              - action: light.turn_off
+                target:
+                  entity_id: light.dry_switch_light
+                continue_on_error: true
+              - wait_template: "{{ is_state('light.dry_switch_light', 'off') }}"
+                timeout: "00:00:05"
+                continue_on_timeout: true
 
     - choose:
         - conditions:
             - condition: template
-              value_template: "{{ not wait.completed }}"
+              value_template: "{{ not is_state('light.dry_switch_light', 'off') }}"
           sequence:
             - action: notify.mobile_app_v5
               data:
@@ -57,19 +63,25 @@
 
     - delay: "00:00:02"
 
-    - action: switch.turn_off
-      target:
-        entity_id: switch.sonoff_mini_zbd
-      continue_on_error: true
-
-    - wait_template: "{{ is_state('switch.sonoff_mini_zbd', 'off') }}"
-      timeout: "00:00:05"
-      continue_on_timeout: true
+    - repeat:
+        count: 3
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ not is_state('switch.sonoff_mini_zbd', 'off') }}"
+            then:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.sonoff_mini_zbd
+                continue_on_error: true
+              - wait_template: "{{ is_state('switch.sonoff_mini_zbd', 'off') }}"
+                timeout: "00:00:05"
+                continue_on_timeout: true
 
     - choose:
         - conditions:
             - condition: template
-              value_template: "{{ not wait.completed }}"
+              value_template: "{{ not is_state('switch.sonoff_mini_zbd', 'off') }}"
           sequence:
             - action: notify.mobile_app_v5
               data:
